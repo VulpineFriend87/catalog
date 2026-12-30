@@ -27,6 +27,7 @@ import top.vulpine.catalog.modrinth.model.ReleaseChannel;
 import top.vulpine.catalog.modrinth.model.SearchResults;
 import top.vulpine.catalog.network.model.Peer;
 import top.vulpine.catalog.platform.Viewer;
+import top.vulpine.catalog.server.Server;
 import top.vulpine.catalog.tracking.EnableCheck;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
 
@@ -45,14 +46,21 @@ public final class Screens {
 
     private final Catalog catalog;
 
+    private final Server server;
+
+    private final Projects projects;
+
     private final Chat chat;
 
     private final Confirmations confirmations;
 
     private final Lookup lookup;
 
-    public Screens(Catalog catalog, Chat chat, Confirmations confirmations, Lookup lookup) {
+    public Screens(Catalog catalog, Server server, Projects projects, Chat chat, Confirmations confirmations,
+                   Lookup lookup) {
         this.catalog = catalog;
+        this.server = server;
+        this.projects = projects;
         this.chat = chat;
         this.confirmations = confirmations;
         this.lookup = lookup;
@@ -86,23 +94,23 @@ public final class Screens {
                 ? installed.stagedVersionNumber() : null;
 
         send(viewer, ChangePage.change(change, project.title(), project.slug(), from, replaces, version,
-                notFor, catalog.named(needs), asked, Trail.within(here, asked == null ? null : asked.screen()), command));
+                notFor, projects.named(needs), asked, Trail.within(here, asked == null ? null : asked.screen()), command));
     }
 
     /**
-     * @param server the server whose trash to show, or null for this one
+     * @param other the server whose trash to show, or null for this one
      */
-    public void showTrash(Viewer viewer, int page, String server) {
+    public void showTrash(Viewer viewer, int page, String other) {
 
         confirmations.abandon(viewer);
-        int retention = catalog.getConfiguration().get().trash.retentionDays;
+        int retention = server.trashRetentionDays();
 
-        if (!isRemote(server)) {
-            send(viewer, TrashPage.trash(catalog.trashed(), retention, page, null, networked()));
+        if (!isRemote(other)) {
+            send(viewer, TrashPage.trash(server.trash(), retention, page, null, networked()));
             return;
         }
 
-        Peer peer = peer(viewer, server);
+        Peer peer = peer(viewer, other);
 
         if (peer != null) {
             send(viewer, TrashPage.trash(peer.inventory().trash(), retention, page, peer.name(), true));
@@ -114,7 +122,7 @@ public final class Screens {
      */
     public void showSettings(Viewer viewer, TrackedPlugin tracked, String from) {
         confirmations.abandon(viewer);
-        send(viewer, SettingsPage.settings(tracked, catalog.defaultSoakMinutes(), from));
+        send(viewer, SettingsPage.settings(tracked, server.defaultSoakMinutes(), from));
     }
 
     /**
@@ -123,15 +131,15 @@ public final class Screens {
      * <p>Blocks, so it must be called off the main thread.</p>
      *
      * @param refresh whether to ask Modrinth again first
-     * @param server  the server whose plugins to show, or null for this one
+     * @param other   the server whose plugins to show, or null for this one
      */
-    public void showList(Viewer viewer, boolean refresh, Set<ListFilter> filters, String server) {
+    public void showList(Viewer viewer, boolean refresh, Set<ListFilter> filters, String other) {
 
         confirmations.abandon(viewer);
 
-        if (isRemote(server)) {
+        if (isRemote(other)) {
 
-            Peer peer = peer(viewer, server);
+            Peer peer = peer(viewer, other);
 
             if (peer != null) {
                 send(viewer, ListPage.remote(peer));
@@ -140,7 +148,7 @@ public final class Screens {
             return;
         }
 
-        if (catalog.getTracking().size() == 0 && catalog.untracked().isEmpty()) {
+        if (server.plugins().isEmpty() && server.untracked().isEmpty()) {
             send(viewer, Outcomes.nothingTracked());
             return;
         }
@@ -148,23 +156,20 @@ public final class Screens {
         if (refresh) {
 
             try {
-                catalog.refreshUpdates();
+                server.refreshUpdates();
             } catch (Exception ignored) {
                 // Shown under the list header.
             }
         }
 
-        catalog.noticeLoaded();
-
         Map<String, EnableCheck.Failure> notEnabled = new HashMap<>();
 
-        for (EnableCheck.Failure failure : catalog.getEnableCheck().failures()) {
+        for (EnableCheck.Failure failure : server.failures()) {
             notEnabled.put(failure.plugin().projectId(), failure);
         }
 
-        send(viewer, ListPage.list(catalog.getTracking().all(), catalog.updatesByProject(), notEnabled,
-                catalog.ownFileName(), catalog.untracked(), filters,
-                catalog.getUpdates().checkedAt(), catalog.getUpdates().unreachable(), networked()));
+        send(viewer, ListPage.list(server.plugins(), server.updates(), notEnabled, server.ownFileName(),
+                server.untracked(), filters, server.checkedAt(), server.unreachable(), networked()));
     }
 
     /**
@@ -216,8 +221,8 @@ public final class Screens {
     /**
      * Whether a {@code --server} value names another server.
      */
-    public boolean isRemote(String server) {
-        return server != null && !server.equals(catalog.getServerName());
+    public boolean isRemote(String other) {
+        return other != null && !other.equals(catalog.getServerName());
     }
 
     /**
@@ -227,7 +232,7 @@ public final class Screens {
      *
      * @return the server, or null when the network is off or does not know it
      */
-    public Peer peer(Viewer viewer, String server) {
+    public Peer peer(Viewer viewer, String other) {
 
         if (catalog.getServerName() == null) {
             send(viewer, Outcomes.networkOff());
@@ -235,12 +240,12 @@ public final class Screens {
         }
 
         for (Peer peer : peers()) {
-            if (peer.name().equals(server)) {
+            if (peer.name().equals(other)) {
                 return peer;
             }
         }
 
-        send(viewer, Outcomes.unknownServer(server));
+        send(viewer, Outcomes.unknownServer(other));
         return null;
     }
 
@@ -262,7 +267,6 @@ public final class Screens {
     public void showProject(Viewer viewer, String query) {
 
         confirmations.abandon(viewer);
-        catalog.noticeLoaded();
 
         try {
 
@@ -273,24 +277,24 @@ public final class Screens {
                 return;
             }
 
-            TrackedPlugin tracked = catalog.getTracking().byProjectId(project.id());
+            TrackedPlugin tracked = server.plugin(project.id());
 
-            ReleaseChannel channel = tracked != null ? tracked.channel() : lookup.defaultChannel();
+            ReleaseChannel channel = tracked != null ? tracked.channel() : server.defaultChannel();
 
             List<ModrinthVersion> compatible = lookup.compatibleOrEmpty(project.id());
             ModrinthVersion latest = Lookup.newestOn(compatible, channel);
             ModrinthVersion target = Projects.installTarget(compatible);
-            InstalledJar untracked = tracked == null ? catalog.getLibrary().untrackedJar(project.id()) : null;
+            InstalledJar untracked = tracked == null ? server.untracked(project.id()) : null;
 
             // The dependencies of the build the page is about.
             ModrinthVersion described = tracked != null ? lookup.installedBuild(tracked)
                     : untracked != null ? lookup.identified(untracked) : target;
 
             send(viewer, InfoPage.project(project, lookup.author(project.id()), latest, target, tracked,
-                    untracked, catalog.isSelf(tracked),
-                    catalog.declared(described, DependencyType.REQUIRED),
-                    catalog.declared(described, DependencyType.OPTIONAL),
-                    catalog.platformLoaders(), catalog.gameVersions(), serversButton(project)));
+                    untracked, server.isSelf(tracked),
+                    projects.declared(described, DependencyType.REQUIRED),
+                    projects.declared(described, DependencyType.OPTIONAL),
+                    server.target().loaders(), catalog.gameVersions(), serversButton(project)));
 
         } catch (Exception e) {
             send(viewer, Outcomes.unreachable(Errors.rootMessage(e)));
@@ -320,12 +324,12 @@ public final class Screens {
                 return;
             }
 
-            TrackedPlugin local = catalog.getTracking().byProjectId(project.id());
+            TrackedPlugin local = server.plugin(project.id());
             boolean update = local != null && !local.pendingLoad()
-                    && catalog.updatesByProject().containsKey(project.id());
+                    && server.updates().containsKey(project.id());
 
             send(viewer, ServersPage.servers(project, peers(), catalog.getServerName(), local, update,
-                    catalog.isSelf(local), from, page));
+                    server.isSelf(local), from, page));
 
         } catch (Exception e) {
             send(viewer, Outcomes.unreachable(Errors.rootMessage(e)));
@@ -360,7 +364,7 @@ public final class Screens {
             List<Peer> peers = peers();
             SearchResults results = peers.size() > 1
                     ? catalog.search(query, SearchPage.PAGE, (page - 1) * SearchPage.PAGE, peers)
-                    : catalog.search(query, SearchPage.PAGE, (page - 1) * SearchPage.PAGE);
+                    : projects.search(query, SearchPage.PAGE, (page - 1) * SearchPage.PAGE);
 
             // Text search does not match project ids. A one-word query that found nothing is tried as one.
             if (results.hits().isEmpty() && !query.contains(" ")) {

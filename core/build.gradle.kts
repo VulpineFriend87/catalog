@@ -19,6 +19,7 @@ dependencies {
     testImplementation(libs.adventure.text.serializer.plain)
     testImplementation(libs.adventure.text.logger.slf4j)
     testImplementation(libs.lamp.common)
+    testImplementation(libs.okaeri.core)
     testImplementation(libs.jedis)
     testRuntimeOnly(libs.paper)
     testRuntimeOnly(libs.junit.launcher)

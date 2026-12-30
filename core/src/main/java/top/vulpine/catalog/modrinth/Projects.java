@@ -9,8 +9,6 @@ import top.vulpine.catalog.modrinth.model.ModrinthProject;
 import top.vulpine.catalog.modrinth.model.ModrinthVersion;
 import top.vulpine.catalog.modrinth.model.ReleaseChannel;
 import top.vulpine.catalog.modrinth.model.SearchResults;
-import top.vulpine.catalog.platform.Platform;
-import top.vulpine.catalog.tracking.TrackingStore;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
 import top.vulpine.catalog.update.model.ServerTarget;
 
@@ -22,22 +20,29 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
- * Asks Modrinth about the projects this server can run.
+ * Asks Modrinth about the projects a server can run.
  *
  * <p>Every method blocks, so none may be called on the server main thread.</p>
  */
 public final class Projects {
 
-    private final Platform platform;
     private final ModrinthClient modrinth;
-    private final TrackingStore tracking;
+    private final Supplier<ServerTarget> target;
+    private final Function<String, TrackedPlugin> installed;
 
-    public Projects(Platform platform, ModrinthClient modrinth, TrackingStore tracking) {
-        this.platform = platform;
+    /**
+     * @param target    what the server runs
+     * @param installed the plugin the server manages for a project id, or null
+     */
+    public Projects(ModrinthClient modrinth, Supplier<ServerTarget> target,
+                    Function<String, TrackedPlugin> installed) {
         this.modrinth = modrinth;
-        this.tracking = tracking;
+        this.target = target;
+        this.installed = installed;
     }
 
     /**
@@ -65,7 +70,7 @@ public final class Projects {
      */
     public SearchResults search(String query, int limit, int offset) {
 
-        ServerTarget target = platform.target();
+        ServerTarget target = this.target.get();
         return search(query, limit, offset, target.loaders(),
                 target.gameVersion() == null ? List.of() : List.of(target.gameVersion()));
     }
@@ -96,7 +101,7 @@ public final class Projects {
      * @return the compatible versions sorted newest first
      */
     public List<ModrinthVersion> compatibleVersions(String idOrSlug) {
-        return versions(idOrSlug, platform.target().gameVersions());
+        return versions(idOrSlug, target.get().gameVersions());
     }
 
     /**
@@ -111,7 +116,7 @@ public final class Projects {
 
     private List<ModrinthVersion> versions(String idOrSlug, List<String> gameVersions) {
 
-        ServerTarget target = platform.target();
+        ServerTarget target = this.target.get();
 
         for (List<String> tier : target.platform().loaderTiers()) {
 
@@ -168,12 +173,20 @@ public final class Projects {
      * @return the resolution with required dependencies followed through the whole graph
      */
     public DependencyResolver.Resolution dependenciesOf(ModrinthVersion version) {
+        return resolver().resolve(version);
+    }
 
-        DependencyResolver resolver = new DependencyResolver(
-                this::installTarget,
-                projectId -> tracking.byProjectId(projectId) != null);
+    /**
+     * The required dependencies a build needs that the server does not have.
+     *
+     * @return what is missing, or an empty list when Modrinth cannot be reached
+     */
+    public List<DependencyResolver.Requirement> missingFor(ModrinthVersion version) {
+        return resolver().missingFor(version);
+    }
 
-        return resolver.resolve(version);
+    private DependencyResolver resolver() {
+        return new DependencyResolver(this::installTarget, projectId -> installed.apply(projectId) != null);
     }
 
     /**
@@ -197,7 +210,7 @@ public final class Projects {
 
             if (projectId != null && seen.add(projectId)) {
                 declared.add(new DependencyResolver.Requirement(projectId, null,
-                        tracking.byProjectId(projectId) != null, type));
+                        installed.apply(projectId) != null, type));
             }
         }
 
@@ -228,12 +241,12 @@ public final class Projects {
         for (DependencyResolver.Requirement requirement : requirements) {
 
             ModrinthProject project = projects.get(requirement.projectId());
-            TrackedPlugin installed = tracking.byProjectId(requirement.projectId());
+            TrackedPlugin current = installed.apply(requirement.projectId());
 
             named.add(requirement.named(
                     project != null ? project.title() : requirement.projectId(),
                     project != null ? project.slug() : requirement.projectId(),
-                    installed != null ? installed.versionNumber() : requirement.version()));
+                    current != null ? current.versionNumber() : requirement.version()));
         }
 
         return named;

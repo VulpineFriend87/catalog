@@ -2,22 +2,13 @@ package top.vulpine.catalog;
 
 import lombok.Getter;
 import top.vulpine.catalog.config.Config;
-import top.vulpine.catalog.history.Event;
 import top.vulpine.catalog.history.History;
-import top.vulpine.catalog.history.HistoryEntry;
-import top.vulpine.catalog.install.DependencyResolver;
 import top.vulpine.catalog.install.Downloader;
-import top.vulpine.catalog.install.InstallException;
 import top.vulpine.catalog.install.Installer;
-import top.vulpine.catalog.jar.model.InstalledJar;
 import top.vulpine.catalog.json.Json;
 import top.vulpine.catalog.modrinth.GameVersions;
 import top.vulpine.catalog.modrinth.ModrinthClient;
 import top.vulpine.catalog.modrinth.Projects;
-import top.vulpine.catalog.modrinth.model.DependencyType;
-import top.vulpine.catalog.modrinth.model.ModrinthProject;
-import top.vulpine.catalog.modrinth.model.ModrinthVersion;
-import top.vulpine.catalog.modrinth.model.ReleaseChannel;
 import top.vulpine.catalog.modrinth.model.SearchResults;
 import top.vulpine.catalog.network.Network;
 import top.vulpine.catalog.network.Presence;
@@ -27,7 +18,8 @@ import top.vulpine.catalog.network.model.Inventory;
 import top.vulpine.catalog.network.model.Peer;
 import top.vulpine.catalog.platform.ExitTasks;
 import top.vulpine.catalog.platform.Platform;
-import top.vulpine.catalog.tracking.Dependents;
+import top.vulpine.catalog.server.LocalServer;
+import top.vulpine.catalog.server.Server;
 import top.vulpine.catalog.tracking.EnableCheck;
 import top.vulpine.catalog.tracking.IgnoreList;
 import top.vulpine.catalog.tracking.Library;
@@ -38,10 +30,8 @@ import top.vulpine.catalog.tracking.model.TrackedPlugin;
 import top.vulpine.catalog.tracking.model.TrackingDefaults;
 import top.vulpine.catalog.trash.Removals;
 import top.vulpine.catalog.trash.TrashBin;
-import top.vulpine.catalog.trash.model.TrashEntry;
 import top.vulpine.catalog.update.Updates;
 import top.vulpine.catalog.update.model.ServerTarget;
-import top.vulpine.catalog.update.model.UpdateCandidate;
 import top.vulpine.commons.log.Logger;
 
 import java.nio.file.Files;
@@ -51,7 +41,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -97,8 +86,10 @@ public final class Catalog {
     private Installer installer;
     private Updates updates;
     private Library library;
-    private Dependents dependents;
     private EnableCheck enableCheck;
+
+    /** This server as commands see it. */
+    private Server local;
 
     /** Null while the network is off. */
     private volatile Network network;
@@ -155,7 +146,7 @@ public final class Catalog {
         this.history.load();
 
         this.settings = new Settings(tracking, this::defaults, history);
-        this.projects = new Projects(platform, modrinth, tracking);
+        this.projects = new Projects(modrinth, platform::target, tracking::byProjectId);
         this.exitTasks = new ExitTasks(data, platform.ownJar());
         this.exitTasks.report();
 
@@ -163,12 +154,13 @@ public final class Catalog {
                 exitTasks);
         this.installer = new Installer(platform, downloader, tracking, removals, this::defaults, history);
         this.updates = new Updates(platform, modrinth, tracking, installer,
-                () -> configuration.get().tracking.defaults.soakMinutes, projects::dependenciesOf,
+                () -> configuration.get().tracking.defaults.soakMinutes, projects::missingFor,
                 projects::named, history, () -> library.index());
         this.library = new Library(platform, modrinth, tracking, ignored, this::defaults,
                 () -> configuration.get().tracking.autoTrack, history);
-        this.dependents = new Dependents(tracking, hashes -> modrinth.identify(hashes).join());
         this.enableCheck = new EnableCheck(platform, library, history, modrinth);
+        this.local = new LocalServer(platform, configuration, tracking, library, updates, enableCheck,
+                installer, removals, settings, history, this::changed);
 
         Runtime.getRuntime().addShutdownHook(new Thread(this::exit, "Catalog exit tasks"));
 
@@ -316,10 +308,10 @@ public final class Catalog {
                 .serverVersion(platform.serverVersion())
                 .catalog(platform.version())
                 .publishedAt(Instant.now())
-                .plugins(Inventory.plugins(tracking.all(), updatesByProject()))
-                .untracked(library.untracked().size())
-                .history(history.all())
-                .trash(removals.list())
+                .plugins(Inventory.plugins(local.plugins(), local.updates()))
+                .untracked(local.untracked().size())
+                .history(local.history())
+                .trash(local.trash())
                 .build();
 
         network.publish(name, Json.compact().toJson(inventory)).whenComplete((done, error) -> {
@@ -457,73 +449,6 @@ public final class Catalog {
         return configuration.get().defaults();
     }
 
-    // Updates
-
-    /**
-     * Asks Modrinth what is out of date.
-     *
-     * <p>Blocks, so it must be called off the main thread.</p>
-     *
-     * @return the available updates
-     */
-    public List<UpdateCandidate> refreshUpdates() {
-
-        try {
-            return updates.refresh();
-        } catch (TrackingException e) {
-            Logger.error(CatalogAction.TRACK, e.getMessage());
-            return updates.open();
-        } finally {
-            changed();
-        }
-    }
-
-    public List<UpdateCandidate> openUpdates() {
-        return updates.open();
-    }
-
-    public Map<String, UpdateCandidate> updatesByProject() {
-        return updates.byProject();
-    }
-
-    public List<DependencyResolver.Requirement> missingFor(ModrinthVersion version) {
-        return updates.missingFor(version);
-    }
-
-    // History
-
-    /**
-     * What Catalog has done. Newest first.
-     *
-     * @param projectId only this plugin, or null for every plugin
-     * @param by        only this author, or null for everyone
-     * @return the matching entries
-     */
-    public List<HistoryEntry> history(String projectId, String by) {
-        return history.filter(projectId, by);
-    }
-
-    /**
-     * @param query what was typed
-     * @return the project id the history knows it by, or null if it has never mentioned it
-     */
-    public String loggedProjectId(String query) {
-        return history.projectIdFor(query);
-    }
-
-    /**
-     * @return every plugin the history mentions
-     */
-    public List<String> loggedPlugins() {
-        return history.plugins();
-    }
-
-    // Projects
-
-    public SearchResults search(String query, int limit, int offset) {
-        return projects.search(query, limit, offset);
-    }
-
     /**
      * Searches Modrinth for what runs on any server of the network.
      *
@@ -553,53 +478,6 @@ public final class Catalog {
         return projects.search(query, limit, offset, loaders, proxy ? List.of() : versions);
     }
 
-    public ModrinthProject project(String idOrSlug) {
-        return projects.project(idOrSlug);
-    }
-
-    public ModrinthVersion installTarget(String idOrSlug) {
-        return projects.installTarget(idOrSlug);
-    }
-
-    public List<ModrinthVersion> compatibleVersions(String idOrSlug) {
-        return projects.compatibleVersions(idOrSlug);
-    }
-
-    public List<ModrinthVersion> allVersions(String idOrSlug) {
-        return projects.allVersions(idOrSlug);
-    }
-
-    public DependencyResolver.Resolution dependenciesOf(ModrinthVersion version) {
-        return projects.dependenciesOf(version);
-    }
-
-    /**
-     * Blocks on Modrinth, so it must be called off the main thread.
-     *
-     * @return the named projects a build declares of one type
-     */
-    public List<DependencyResolver.Requirement> declared(ModrinthVersion version, DependencyType type) {
-        return projects.declared(version, type);
-    }
-
-    /**
-     * Blocks on Modrinth, so it must be called off the main thread.
-     *
-     * @return the requirements under their projects' titles and slugs
-     */
-    public List<DependencyResolver.Requirement> named(List<DependencyResolver.Requirement> requirements) {
-        return projects.named(requirements);
-    }
-
-    /**
-     * Blocks on Modrinth, so it must be called off the main thread.
-     *
-     * @return the projects keyed by id
-     */
-    public Map<String, ModrinthProject> projects(Collection<String> ids) {
-        return projects.byId(ids);
-    }
-
     /**
      * Blocks on Modrinth the first time, so it must be called off the main thread.
      *
@@ -620,250 +498,6 @@ public final class Catalog {
     }
 
     /**
-     * @return the exact Minecraft version this server runs
-     */
-    public String gameVersion() {
-        return platform.target().gameVersion();
-    }
-
-    /**
-     * @return the loaders this server can use sorted most specific first
-     */
-    public List<String> platformLoaders() {
-        return platform.target().loaders();
-    }
-
-    // Installing
-
-    public void stage(UpdateCandidate candidate, String by) {
-        changing(() -> installer.stage(candidate, by));
-    }
-
-    public void stage(TrackedPlugin plugin, ModrinthVersion version, String by, Event as) {
-        changing(() -> installer.stage(plugin, version, by, as));
-    }
-
-    /**
-     * Cancels the staged build of a plugin.
-     *
-     * @param plugin the plugin whose staged build to cancel
-     * @return false when the staged file could not be deleted
-     */
-    public boolean cancelUpdate(TrackedPlugin plugin, String by) {
-
-        try {
-            return installer.cancel(plugin, by);
-        } catch (TrackingException e) {
-            Logger.error(CatalogAction.TRACK, e.getMessage());
-            return false;
-        } finally {
-            changed();
-        }
-    }
-
-    /**
-     * Installs several builds atomically.
-     *
-     * <p>Blocks, so it must be called off the main thread.</p>
-     *
-     * @param pending what to install in the order to record it
-     * @param by      who asked
-     * @return the tracking records in the same order
-     * @throws InstallException if any download or check fails. Nothing is written.
-     */
-    public List<TrackedPlugin> install(List<Installer.Pending> pending, String by) {
-
-        try {
-            return installer.install(pending, by);
-        } catch (TrackingException e) {
-            throw new InstallException(e.getMessage(), e);
-        } finally {
-            changed();
-        }
-    }
-
-    // Removing
-
-    /**
-     * Moves a plugin's jar to the trash and stops tracking it.
-     *
-     * @param plugin the plugin to remove
-     * @param by     who asked
-     * @return what was binned, or null if there was no file to bin
-     */
-    public TrashBin.Result uninstall(TrackedPlugin plugin, String by) {
-
-        if (!removals.cancelStagedFor(plugin)) {
-            Logger.warn(CatalogAction.UPDATE, "A downloaded update for " + plugin.displayName()
-                    + " is still in the update folder and should be deleted by hand.");
-        }
-
-        try {
-            return removals.uninstall(plugin, by);
-        } catch (TrackingException e) {
-            throw new InstallException(e.getMessage(), e);
-        } finally {
-            changed();
-        }
-    }
-
-    /**
-     * The installed plugins that require this one.
-     *
-     * <p>Blocks, so it must be called off the main thread.</p>
-     *
-     * @param plugin the plugin about to be removed
-     * @return what would be left without a dependency
-     */
-    public List<TrackedPlugin> dependentsOf(TrackedPlugin plugin) {
-        return dependents.of(plugin);
-    }
-
-    public List<TrashEntry> trashed() {
-        return removals.list();
-    }
-
-    public TrashEntry trashed(String storedAs) {
-        return removals.find(storedAs);
-    }
-
-    /**
-     * Restores a removed plugin and tracks it again.
-     *
-     * @param entry what to restore
-     * @param by    who asked
-     * @return the plugin Catalog is tracking again, or null if it was never tracked
-     * @throws InstallException if the jar is gone, or something already occupies its file name
-     */
-    public TrackedPlugin restore(TrashEntry entry, String by) {
-
-        try {
-            return removals.restore(entry, by);
-        } catch (TrackingException e) {
-            throw new InstallException(e.getMessage(), e);
-        } finally {
-            changed();
-        }
-    }
-
-    public void discardTrashed(TrashEntry entry, String by) {
-        removals.discard(entry, by);
-        changed();
-    }
-
-    public int emptyTrash(String by) {
-
-        try {
-            return removals.empty(by);
-        } finally {
-            changed();
-        }
-    }
-
-    // Settings
-
-    public void setChannel(TrackedPlugin plugin, ReleaseChannel channel, String by) {
-        changing(() -> settings.channel(plugin, channel, by));
-    }
-
-    public void setAutoUpdate(TrackedPlugin plugin, boolean on, String by) {
-        changing(() -> settings.autoUpdate(plugin, on, by));
-    }
-
-    public void setSoak(TrackedPlugin plugin, int minutes, String by) {
-        changing(() -> settings.soak(plugin, minutes, by));
-    }
-
-    public int defaultSoakMinutes() {
-        return settings.defaultSoakMinutes();
-    }
-
-    public void setHeld(TrackedPlugin plugin, boolean held, String by) {
-        changing(() -> settings.held(plugin, held, by));
-    }
-
-    // Tracking
-
-    /**
-     * Stops managing a plugin.
-     *
-     * @param plugin the plugin to untrack
-     * @param by     who asked
-     */
-    public void untrack(TrackedPlugin plugin, String by) {
-        library.untrack(plugin, by);
-
-        // The scan fills the untracked list.
-        library.index();
-        changed();
-    }
-
-    /**
-     * Tracks a jar again and rescans the plugins folder.
-     *
-     * @param jar the file to stop ignoring
-     * @return true if it was ignored and now is not
-     */
-    public boolean track(InstalledJar jar, String by) {
-
-        if (!library.track(jar, by)) {
-            return false;
-        }
-
-        library.index(by);
-        changed();
-        return true;
-    }
-
-    /**
-     * @return the jars Catalog could manage but is not
-     */
-    public List<InstalledJar> untracked() {
-        return library.untracked();
-    }
-
-    /**
-     * Clears {@code pendingLoad} on fresh installs that are already enabled.
-     */
-    public void noticeLoaded() {
-        saving(library::noticeLoaded);
-    }
-
-    /**
-     * @return the file name of Catalog's own jar
-     */
-    public String ownFileName() {
-        return platform.ownFileName();
-    }
-
-    /**
-     * @return true if this record is Catalog itself
-     */
-    public boolean isSelf(TrackedPlugin plugin) {
-        return plugin != null && ownFileName().equals(plugin.fileName());
-    }
-
-    /**
-     * Runs {@code work} and logs the {@link TrackingException} it throws.
-     */
-    private void saving(Save work) {
-
-        try {
-            work.run();
-        } catch (TrackingException e) {
-            Logger.error(CatalogAction.TRACK, e.getMessage());
-        }
-    }
-
-    /**
-     * Runs {@code work} like {@link #saving} and publishes the change.
-     */
-    private void changing(Save work) {
-        saving(work);
-        changed();
-    }
-
-    /**
      * Sends this server's inventory to the network shortly. Changes within {@link #SETTLE} go out
      * together.
      */
@@ -879,11 +513,6 @@ public final class Catalog {
             publishing.set(false);
             publish(serverName);
         }, SETTLE);
-    }
-
-    @FunctionalInterface
-    private interface Save {
-        void run() throws TrackingException;
     }
 
 }

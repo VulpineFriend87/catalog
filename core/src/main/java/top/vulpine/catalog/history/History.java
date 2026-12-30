@@ -117,19 +117,7 @@ public final class History {
     }
 
     /**
-     * The entries matching both filters. Newest first.
-     *
-     * @param projectId only this plugin, or null for every plugin
-     * @param by        only this author, or null for everyone. "catalog" is what Catalog did
-     *                  automatically.
-     * @return the matching entries
-     */
-    public List<HistoryEntry> filter(String projectId, String by) {
-        return filter(all(), projectId, by);
-    }
-
-    /**
-     * The entries of any log matching both filters.
+     * The entries of a log matching both filters. Newest first.
      *
      * @param projectId only this plugin, or null for every plugin
      * @param by        only this author, or null for everyone. "catalog" is what Catalog did
@@ -165,20 +153,11 @@ public final class History {
     }
 
     /**
-     * The project a name, slug or id refers to among the plugins this log mentions.
+     * The project a name, slug or id refers to among the plugins a log mentions.
      *
      * <p>Finds plugins that are no longer installed.</p>
      *
      * @param query what was typed
-     * @return the project id, or null when the log has never mentioned it
-     */
-    public String projectIdFor(String query) {
-        return projectIdFor(all(), query);
-    }
-
-    /**
-     * The project a name, slug or id refers to among the plugins any log mentions.
-     *
      * @return the project id, or null when the log has never mentioned it
      */
     public static String projectIdFor(List<HistoryEntry> entries, String query) {
@@ -205,13 +184,13 @@ public final class History {
     }
 
     /**
-     * Every plugin this log mentions. Newest first.
+     * Every plugin a log mentions. Newest first.
      */
-    public List<String> plugins() {
+    public static List<String> plugins(List<HistoryEntry> entries) {
 
         List<String> names = new ArrayList<>();
 
-        for (HistoryEntry entry : all()) {
+        for (HistoryEntry entry : entries) {
 
             String name = entry.slug() != null ? entry.slug() : entry.name();
 

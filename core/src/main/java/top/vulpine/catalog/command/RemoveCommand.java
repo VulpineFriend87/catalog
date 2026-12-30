@@ -20,6 +20,8 @@ import top.vulpine.catalog.command.service.Lookup;
 import top.vulpine.catalog.command.service.Redraw;
 import top.vulpine.catalog.jar.model.InstalledJar;
 import top.vulpine.catalog.platform.Viewer;
+import top.vulpine.catalog.server.Server;
+import top.vulpine.catalog.tracking.Dependents;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
 import top.vulpine.catalog.trash.TrashBin;
 
@@ -32,7 +34,9 @@ import static top.vulpine.catalog.command.service.Chat.send;
  */
 public final class RemoveCommand implements OrphanCommand {
 
-    private final Catalog catalog;
+    private final Server server;
+
+    private final Dependents dependents;
 
     private final ClickContext context;
 
@@ -44,8 +48,10 @@ public final class RemoveCommand implements OrphanCommand {
 
     private final Redraw redraw;
 
-    public RemoveCommand(Catalog catalog, ClickContext context, Chat chat, Confirmations confirmations, Lookup lookup, Redraw redraw) {
-        this.catalog = catalog;
+    public RemoveCommand(Server server, Dependents dependents, ClickContext context, Chat chat,
+                         Confirmations confirmations, Lookup lookup, Redraw redraw) {
+        this.server = server;
+        this.dependents = dependents;
         this.context = context;
         this.chat = chat;
         this.confirmations = confirmations;
@@ -66,7 +72,7 @@ public final class RemoveCommand implements OrphanCommand {
             return;
         }
 
-        if (catalog.isSelf(tracked)) {
+        if (server.isSelf(tracked)) {
             send(viewer, Outcomes.cannotRemoveSelf(tracked.displayName()));
             return;
         }
@@ -81,18 +87,17 @@ public final class RemoveCommand implements OrphanCommand {
                 // Asks first only when installed plugins require it.
                 if (!confirmations.confirmed(viewer, "remove:" + tracked.projectId(), data)) {
 
-                    List<TrackedPlugin> dependents = catalog.dependentsOf(tracked);
+                    List<TrackedPlugin> needing = dependents.of(tracked, server.plugins());
 
-                    if (!dependents.isEmpty()) {
-                        send(viewer, RemovePage.confirmRemove(tracked, dependents, Press.of(data)));
+                    if (!needing.isEmpty()) {
+                        send(viewer, RemovePage.confirmRemove(tracked, needing, Press.of(data)));
                         return;
                     }
                 }
 
-                catalog.noticeLoaded();
                 boolean loaded = !tracked.pendingLoad();
 
-                TrashBin.Result result = catalog.uninstall(tracked, viewer.name());
+                TrashBin.Result result = server.uninstall(tracked, viewer.name());
 
                 redraw.screen(viewer, Press.screenOf(data));
                 send(viewer, Outcomes.removed(name, loaded, result == null ? null : result.entry(),
@@ -125,10 +130,10 @@ public final class RemoveCommand implements OrphanCommand {
 
             // An untracked plugin keeps no staged build.
             if (tracked.pendingRestart()) {
-                catalog.cancelUpdate(tracked, viewer.name());
+                server.cancelUpdate(tracked, viewer.name());
             }
 
-            catalog.untrack(tracked, viewer.name());
+            server.untrack(tracked, viewer.name());
             redraw.then(viewer, data, Outcomes.untracked(name));
         });
     }
@@ -150,7 +155,7 @@ public final class RemoveCommand implements OrphanCommand {
                 return;
             }
 
-            if (!catalog.track(jar, viewer.name())) {
+            if (!server.track(jar, viewer.name())) {
                 send(viewer, Outcomes.unknownPlugin(query));
                 return;
             }

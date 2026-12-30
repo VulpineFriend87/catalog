@@ -226,4 +226,26 @@ class DependencyResolverTest {
         );
     }
 
+    @Test
+    @DisplayName("reports only the required projects that are not installed")
+    void missingFor() {
+
+        installed.add("vault");
+        ModrinthVersion root = version("a", "vault", "required", "papi", "optional", "b", "required");
+
+        assertEquals(List.of("b"), resolver().missingFor(root).stream()
+                .map(DependencyResolver.Requirement::projectId).toList());
+    }
+
+    @Test
+    @DisplayName("a lookup that cannot reach Modrinth is not a missing dependency")
+    void failureIsNotMissing() {
+
+        DependencyResolver failing = new DependencyResolver(projectId -> {
+            throw new IllegalStateException("no network");
+        }, installed::contains);
+
+        assertEquals(List.of(), failing.missingFor(version("a", "b", "required")));
+    }
+
 }

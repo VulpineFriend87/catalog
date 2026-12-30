@@ -6,7 +6,6 @@ import revxrsal.commands.annotation.Single;
 import revxrsal.commands.annotation.Subcommand;
 import revxrsal.commands.annotation.SuggestWith;
 import revxrsal.commands.orphan.OrphanCommand;
-import top.vulpine.catalog.Catalog;
 import top.vulpine.catalog.command.argument.Suggestions;
 import top.vulpine.catalog.command.argument.Toggle;
 import top.vulpine.catalog.command.navigation.ClickContext;
@@ -18,6 +17,7 @@ import top.vulpine.catalog.command.service.Redraw;
 import top.vulpine.catalog.command.service.Screens;
 import top.vulpine.catalog.modrinth.model.ReleaseChannel;
 import top.vulpine.catalog.platform.Viewer;
+import top.vulpine.catalog.server.Server;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
 
 import java.util.Locale;
@@ -29,7 +29,7 @@ import static top.vulpine.catalog.command.service.Chat.send;
  */
 public final class SettingsCommand implements OrphanCommand {
 
-    private final Catalog catalog;
+    private final Server server;
 
     private final ClickContext context;
 
@@ -39,8 +39,8 @@ public final class SettingsCommand implements OrphanCommand {
 
     private final Redraw redraw;
 
-    public SettingsCommand(Catalog catalog, ClickContext context, Lookup lookup, Screens screens, Redraw redraw) {
-        this.catalog = catalog;
+    public SettingsCommand(Server server, ClickContext context, Lookup lookup, Screens screens, Redraw redraw) {
+        this.server = server;
         this.context = context;
         this.lookup = lookup;
         this.screens = screens;
@@ -77,7 +77,7 @@ public final class SettingsCommand implements OrphanCommand {
             return;
         }
 
-        catalog.setAutoUpdate(tracked, state.on(), viewer.name());
+        server.setAutoUpdate(tracked, state.on(), viewer.name());
         redraw.then(viewer, context.take(viewer), Outcomes.autoSet(tracked.displayName(), state.on()));
     }
 
@@ -102,9 +102,9 @@ public final class SettingsCommand implements OrphanCommand {
             return;
         }
 
-        catalog.setSoak(tracked, minutes, viewer.name());
+        server.setSoak(tracked, minutes, viewer.name());
         redraw.then(viewer, context.take(viewer), Outcomes.soakSet(tracked.displayName(), minutes,
-                catalog.defaultSoakMinutes()));
+                server.defaultSoakMinutes()));
     }
 
     /**
@@ -149,7 +149,7 @@ public final class SettingsCommand implements OrphanCommand {
             return;
         }
 
-        catalog.setChannel(tracked, channel, viewer.name());
+        server.setChannel(tracked, channel, viewer.name());
         redraw.then(viewer, context.take(viewer), Outcomes.channelSet(tracked.displayName(), channel));
     }
 
@@ -178,7 +178,7 @@ public final class SettingsCommand implements OrphanCommand {
             return;
         }
 
-        catalog.setHeld(tracked, held, viewer.name());
+        server.setHeld(tracked, held, viewer.name());
         redraw.then(viewer, context.take(viewer), Outcomes.held(tracked.displayName(), held));
     }
 

@@ -4,6 +4,7 @@ import top.vulpine.catalog.Catalog;
 import top.vulpine.catalog.command.screen.JoinNotice;
 import top.vulpine.catalog.command.screen.Notice;
 import top.vulpine.catalog.platform.Viewer;
+import top.vulpine.catalog.server.ServerState;
 import top.vulpine.catalog.tracking.EnableCheck;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
 import top.vulpine.catalog.update.model.UpdateCandidate;
@@ -66,7 +67,7 @@ public final class JoinNews {
             }
 
             // No answer before the first check.
-            if (catalog.getUpdates().checkedAt() == null) {
+            if (catalog.getLocal().checkedAt() == null) {
 
                 if (attempts > 1) {
                     greet(viewer, online, attempts - 1);
@@ -94,7 +95,7 @@ public final class JoinNews {
         }
 
         send(viewer, JoinNotice.notice(notices, hasAvailable(notices),
-                catalog.getPlatform().target().platform().isProxy()));
+                catalog.getLocal().target().platform().isProxy()));
         heardBefore.addAll(news);
     }
 
@@ -104,14 +105,13 @@ public final class JoinNews {
      */
     private List<Notice> notices(Set<String> heardBefore, Set<String> news) {
 
-        catalog.noticeLoaded();
-
+        ServerState server = catalog.getLocal();
         List<Notice> out = new ArrayList<>();
 
         List<Notice.Item> notEnabled = new ArrayList<>();
         Set<String> failed = new HashSet<>();
 
-        for (EnableCheck.Failure failure : catalog.getEnableCheck().failures()) {
+        for (EnableCheck.Failure failure : server.failures()) {
 
             TrackedPlugin tracked = failure.plugin();
             failed.add(tracked.projectId());
@@ -162,7 +162,7 @@ public final class JoinNews {
         List<Notice.Item> autoFailed = new ArrayList<>();
         List<Notice.Item> available = new ArrayList<>();
 
-        for (UpdateCandidate candidate : catalog.openUpdates()) {
+        for (UpdateCandidate candidate : server.updates().values()) {
 
             String builds = candidate.from() + " → " + candidate.to();
             String reason = failures.get(candidate.plugin().projectId());
@@ -189,7 +189,7 @@ public final class JoinNews {
 
         List<TrackedPlugin> waiting = new ArrayList<>();
 
-        for (TrackedPlugin tracked : catalog.getTracking().all()) {
+        for (TrackedPlugin tracked : server.plugins()) {
             if (tracked.awaitingRestart() && !missed.contains(tracked)) {
                 waiting.add(tracked);
             }

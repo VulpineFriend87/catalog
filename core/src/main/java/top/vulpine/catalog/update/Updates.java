@@ -20,8 +20,8 @@ import top.vulpine.commons.log.Logger;
 import java.nio.file.Files;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -43,7 +43,7 @@ public final class Updates {
     private final TrackingStore tracking;
     private final Installer installer;
     private final IntSupplier defaultSoakMinutes;
-    private final Function<ModrinthVersion, DependencyResolver.Resolution> dependencies;
+    private final Function<ModrinthVersion, List<DependencyResolver.Requirement>> missing;
     private final UnaryOperator<List<DependencyResolver.Requirement>> named;
     private final History history;
 
@@ -73,9 +73,12 @@ public final class Updates {
      */
     private final Set<String> failuresReported = ConcurrentHashMap.newKeySet();
 
+    /**
+     * @param missing the required dependencies of a build this server does not have
+     */
     public Updates(Platform platform, ModrinthClient modrinth, TrackingStore tracking,
                    Installer installer, IntSupplier defaultSoakMinutes,
-                   Function<ModrinthVersion, DependencyResolver.Resolution> dependencies,
+                   Function<ModrinthVersion, List<DependencyResolver.Requirement>> missing,
                    UnaryOperator<List<DependencyResolver.Requirement>> named,
                    History history, BooleanSupplier reconcile) {
         this.platform = platform;
@@ -83,28 +86,10 @@ public final class Updates {
         this.tracking = tracking;
         this.installer = installer;
         this.defaultSoakMinutes = defaultSoakMinutes;
-        this.dependencies = dependencies;
+        this.missing = missing;
         this.named = named;
         this.history = history;
         this.reconcile = reconcile;
-    }
-
-    /**
-     * The required dependencies a build needs that this server does not have.
-     *
-     * @param version the build being considered
-     * @return what is missing, or an empty list
-     */
-    public List<DependencyResolver.Requirement> missingFor(ModrinthVersion version) {
-
-        try {
-            return dependencies.apply(version).missing();
-        } catch (Exception e) {
-            // An answer nobody can get is not evidence of a missing dependency.
-            Logger.debug(CatalogAction.UPDATE, "Could not resolve dependencies for "
-                    + version.versionNumber() + ": " + Errors.rootMessage(e));
-            return List.of();
-        }
     }
 
     /**
@@ -235,7 +220,7 @@ public final class Updates {
 
         for (UpdateCandidate candidate : ready) {
 
-            List<DependencyResolver.Requirement> missing = missingFor(candidate.version());
+            List<DependencyResolver.Requirement> missing = this.missing.apply(candidate.version());
 
             if (!missing.isEmpty()) {
                 hold(candidate, missing);
@@ -345,7 +330,7 @@ public final class Updates {
      */
     public Map<String, UpdateCandidate> byProject() {
 
-        Map<String, UpdateCandidate> byProject = new HashMap<>();
+        Map<String, UpdateCandidate> byProject = new LinkedHashMap<>();
 
         for (UpdateCandidate candidate : open()) {
             byProject.put(candidate.plugin().projectId(), candidate);

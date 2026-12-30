@@ -36,7 +36,7 @@ class DependentsTest {
 
     private Dependents dependents() {
 
-        return new Dependents(store, hashes -> {
+        return new Dependents(hashes -> {
 
             Map<String, ModrinthVersion> answer = new HashMap<>();
 
@@ -82,7 +82,7 @@ class DependentsTest {
     void nothingDependsOnIt() {
         TrackedPlugin luckperms = install("luckperms", "LuckPerms");
         install("worldedit", "WorldEdit");
-        assertTrue(dependents().of(luckperms).isEmpty());
+        assertTrue(dependents().of(luckperms, store.all()).isEmpty());
     }
 
     @Test
@@ -92,7 +92,7 @@ class DependentsTest {
         TrackedPlugin vault = install("vault", "Vault");
         install("essentials", "Essentials", "vault", "required");
 
-        List<TrackedPlugin> found = dependents().of(vault);
+        List<TrackedPlugin> found = dependents().of(vault, store.all());
 
         assertEquals(1, found.size());
         assertEquals("Essentials", found.get(0).displayName());
@@ -106,7 +106,7 @@ class DependentsTest {
         install("essentials", "Essentials", "vault", "required");
         install("shop", "Shop", "vault", "required");
 
-        assertEquals(2, dependents().of(vault).size());
+        assertEquals(2, dependents().of(vault, store.all()).size());
     }
 
     @Test
@@ -116,14 +116,14 @@ class DependentsTest {
         TrackedPlugin papi = install("papi", "PlaceholderAPI");
         install("essentials", "Essentials", "papi", "optional");
 
-        assertTrue(dependents().of(papi).isEmpty());
+        assertTrue(dependents().of(papi, store.all()).isEmpty());
     }
 
     @Test
     @DisplayName("a plugin does not depend on itself")
     void neverItself() {
         TrackedPlugin vault = install("vault", "Vault", "vault", "required");
-        assertTrue(dependents().of(vault).isEmpty());
+        assertTrue(dependents().of(vault, store.all()).isEmpty());
     }
 
     @Test
@@ -133,7 +133,7 @@ class DependentsTest {
         TrackedPlugin vault = install("vault", "Vault");
         install("essentials", "Essentials", "something-else", "required");
 
-        assertTrue(dependents().of(vault).isEmpty());
+        assertTrue(dependents().of(vault, store.all()).isEmpty());
     }
 
     @Test
@@ -143,11 +143,11 @@ class DependentsTest {
         TrackedPlugin vault = install("vault", "Vault");
         install("essentials", "Essentials", "vault", "required");
 
-        Dependents failing = new Dependents(store, hashes -> {
+        Dependents failing = new Dependents(hashes -> {
             throw new IllegalStateException("no network");
         });
 
-        assertTrue(failing.of(vault).isEmpty());
+        assertTrue(failing.of(vault, store.all()).isEmpty());
     }
 
     @Test
@@ -159,7 +159,7 @@ class DependentsTest {
         TrackedPlugin unknown = new TrackedPlugin();
         unknown.name("Something");
 
-        assertTrue(dependents().of(unknown).isEmpty());
+        assertTrue(dependents().of(unknown, store.all()).isEmpty());
     }
 
 }

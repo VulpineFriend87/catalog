@@ -1,7 +1,6 @@
 package top.vulpine.catalog.command.service;
 
 import net.kyori.adventure.text.Component;
-import top.vulpine.catalog.Catalog;
 import top.vulpine.catalog.Errors;
 import top.vulpine.catalog.command.navigation.Press;
 import top.vulpine.catalog.command.navigation.Screen;
@@ -12,14 +11,17 @@ import top.vulpine.catalog.history.Event;
 import top.vulpine.catalog.install.DependencyResolver;
 import top.vulpine.catalog.install.Installer;
 import top.vulpine.catalog.jar.model.InstalledJar;
+import top.vulpine.catalog.modrinth.Projects;
 import top.vulpine.catalog.modrinth.model.ModrinthProject;
 import top.vulpine.catalog.modrinth.model.ModrinthVersion;
 import top.vulpine.catalog.modrinth.model.ReleaseChannel;
 import top.vulpine.catalog.platform.Viewer;
+import top.vulpine.catalog.server.Server;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
 import top.vulpine.catalog.update.model.UpdateCandidate;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -32,7 +34,9 @@ import static top.vulpine.catalog.command.service.Chat.send;
  */
 public final class Installs {
 
-    private final Catalog catalog;
+    private final Server server;
+
+    private final Projects projects;
 
     private final Chat chat;
 
@@ -44,8 +48,10 @@ public final class Installs {
 
     private final Redraw redraw;
 
-    public Installs(Catalog catalog, Chat chat, Confirmations confirmations, Lookup lookup, Screens screens, Redraw redraw) {
-        this.catalog = catalog;
+    public Installs(Server server, Projects projects, Chat chat, Confirmations confirmations, Lookup lookup,
+                    Screens screens, Redraw redraw) {
+        this.server = server;
+        this.projects = projects;
         this.chat = chat;
         this.confirmations = confirmations;
         this.lookup = lookup;
@@ -64,15 +70,15 @@ public final class Installs {
 
         try {
 
-            ModrinthProject project = catalog.project(query);
+            ModrinthProject project = projects.project(query);
 
             if (project == null) {
                 send(viewer, Outcomes.unknownPlugin(query));
                 return;
             }
 
-            TrackedPlugin tracked = catalog.getTracking().byProjectId(project.id());
-            InstalledJar untracked = tracked == null ? catalog.getLibrary().untrackedJar(project.id()) : null;
+            TrackedPlugin tracked = server.plugin(project.id());
+            InstalledJar untracked = tracked == null ? server.untracked(project.id()) : null;
 
             if (untracked != null) {
                 send(viewer, Outcomes.installedUntracked(project.title(), untracked.fileName()));
@@ -98,12 +104,12 @@ public final class Installs {
                 return;
             }
 
-            String notFor = runsHere(version) ? null : catalog.gameVersion();
+            String notFor = runsHere(version) ? null : server.target().gameVersion();
 
             ReleaseChannel follow = version.versionType() == null
-                    ? lookup.defaultChannel() : version.versionType();
+                    ? server.defaultChannel() : version.versionType();
 
-            DependencyResolver.Resolution resolution = catalog.dependenciesOf(version);
+            DependencyResolver.Resolution resolution = projects.dependenciesOf(version);
             String here = new Screen.ChangeScreen("install", project.slug(), version.id()).token();
 
             boolean asks = tracked != null || notFor != null || needsAnswer(resolution)
@@ -126,21 +132,21 @@ public final class Installs {
             if (tracked != null) {
 
                 if (!needed.isEmpty()) {
-                    catalog.install(needed, viewer.name());
+                    server.install(needed, viewer.name());
                 }
 
                 boolean rollback = isOlder(version, tracked);
 
-                catalog.setChannel(tracked, follow, viewer.name());
-                catalog.stage(tracked, version, viewer.name(),
-                        rollback ? Event.ROLLED_BACK : Event.SWITCHED);
+                server.setChannel(tracked, follow, viewer.name());
+                server.stage(tracked, version, rollback ? Event.ROLLED_BACK : Event.SWITCHED,
+                        viewer.name());
 
                 redraw.screen(viewer, Press.screenOf(data));
                 send(viewer, Outcomes.staged(tracked.displayName(), version.versionNumber()));
 
                 // Keeps the next check from downloading the newer build again.
                 if (rollback && tracked.autoUpdate()) {
-                    catalog.setAutoUpdate(tracked, false, viewer.name());
+                    server.setAutoUpdate(tracked, false, viewer.name());
                     send(viewer, Outcomes.autoUpdateTurnedOff(tracked.versionNumber(), Format.key(tracked)));
                 }
 
@@ -149,7 +155,7 @@ public final class Installs {
 
             List<Installer.Pending> pending = new ArrayList<>(needed);
             pending.add(new Installer.Pending(project, version, follow, true, null));
-            catalog.install(pending, viewer.name());
+            server.install(pending, viewer.name());
 
             redraw.screen(viewer, Press.screenOf(data));
             send(viewer, pending.size() == 1
@@ -173,7 +179,7 @@ public final class Installs {
      * Whether a build declares the Minecraft version this server runs.
      */
     private boolean runsHere(ModrinthVersion version) {
-        return version.gameVersions() != null && version.gameVersions().contains(catalog.gameVersion());
+        return version.gameVersions() != null && version.gameVersions().contains(server.target().gameVersion());
     }
 
     /**
@@ -192,8 +198,8 @@ public final class Installs {
                 return;
             }
 
-            ModrinthProject project = catalog.project(tracked.projectId());
-            DependencyResolver.Resolution resolution = catalog.dependenciesOf(candidate.version());
+            ModrinthProject project = projects.project(tracked.projectId());
+            DependencyResolver.Resolution resolution = projects.dependenciesOf(candidate.version());
 
             // Asks when the new build has missing requirements.
             if (project != null) {
@@ -211,10 +217,10 @@ public final class Installs {
             }
 
             if (!Press.alone(data) && !resolution.missing().isEmpty()) {
-                catalog.install(pendingFor(resolution.missing(), project), viewer.name());
+                server.install(pendingFor(resolution.missing(), project), viewer.name());
             }
 
-            catalog.stage(candidate, viewer.name());
+            server.stage(candidate.plugin(), candidate.version(), Event.UPDATE_STAGED, viewer.name());
 
             redraw.screen(viewer, Press.screenOf(data));
             send(viewer, Outcomes.staged(tracked.displayName(), candidate.to()));
@@ -230,8 +236,8 @@ public final class Installs {
 
             try {
 
-                catalog.refreshUpdates();
-                List<UpdateCandidate> candidates = catalog.openUpdates();
+                server.refreshUpdates();
+                Collection<UpdateCandidate> candidates = server.updates().values();
 
                 if (candidates.isEmpty()) {
                     send(viewer, Outcomes.upToDate());
@@ -246,7 +252,7 @@ public final class Installs {
                     try {
 
                         List<DependencyResolver.Requirement> missing =
-                                catalog.missingFor(candidate.version());
+                                projects.missingFor(candidate.version());
 
                         if (!missing.isEmpty()) {
                             failures.add(Outcomes.needsDependencies(
@@ -254,7 +260,7 @@ public final class Installs {
                             continue;
                         }
 
-                        catalog.stage(candidate, viewer.name());
+                        server.stage(candidate.plugin(), candidate.version(), Event.UPDATE_STAGED, viewer.name());
                         staged++;
                     } catch (Exception e) {
                         // One failure does not stop the rest. Its reason is sent after the list.
@@ -291,19 +297,19 @@ public final class Installs {
             ids.add(requirement.projectId());
         }
 
-        Map<String, ModrinthProject> projects = catalog.projects(ids);
+        Map<String, ModrinthProject> named = projects.byId(ids);
         List<Installer.Pending> pending = new ArrayList<>();
 
         for (DependencyResolver.Requirement requirement : missing) {
 
-            ModrinthProject project = projects.get(requirement.projectId());
+            ModrinthProject project = named.get(requirement.projectId());
 
             if (project == null || requirement.available() == null) {
                 continue;
             }
 
             ReleaseChannel follow = requirement.available().versionType() == null
-                    ? lookup.defaultChannel() : requirement.available().versionType();
+                    ? server.defaultChannel() : requirement.available().versionType();
 
             pending.add(new Installer.Pending(project, requirement.available(), follow, false,
                     root == null ? null : root.title()));
@@ -317,14 +323,14 @@ public final class Installs {
      */
     private UpdateCandidate candidateFor(TrackedPlugin tracked) {
 
-        UpdateCandidate candidate = catalog.updatesByProject().get(tracked.projectId());
+        UpdateCandidate candidate = server.updates().get(tracked.projectId());
 
         if (candidate != null) {
             return candidate;
         }
 
-        catalog.refreshUpdates();
-        return catalog.updatesByProject().get(tracked.projectId());
+        server.refreshUpdates();
+        return server.updates().get(tracked.projectId());
     }
 
     /**

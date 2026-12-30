@@ -5,8 +5,13 @@ import org.junit.jupiter.api.Test;
 import revxrsal.commands.Lamp;
 import revxrsal.commands.command.CommandActor;
 import revxrsal.commands.process.SenderResolver;
+import top.vulpine.catalog.Catalog;
 import top.vulpine.catalog.command.navigation.ClickCommand;
+import top.vulpine.catalog.config.Config;
+import top.vulpine.catalog.platform.FakePlatform;
 import top.vulpine.catalog.platform.Viewer;
+
+import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 
@@ -41,9 +46,11 @@ class CommandsTest {
                 .senderResolver(sender)
                 .build();
 
-        // Never dereferenced: registration only reflects over the classes.
+        // Never started: registration only reflects over the classes.
+        Catalog catalog = new Catalog(new FakePlatform(Path.of("")), Config::new);
+
         assertDoesNotThrow(() -> {
-            lamp.register(new Commands(null, null).registries().toArray());
+            lamp.register(new Commands(catalog, null).registries().toArray());
             lamp.register(new ClickCommand(null));
         });
     }

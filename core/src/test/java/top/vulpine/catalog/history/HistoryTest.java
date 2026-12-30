@@ -81,7 +81,7 @@ class HistoryTest {
         history.add(HistoryEntry.trashed(plugin("a", "LuckPerms"), "vulpine"));
         history.add(HistoryEntry.trashed(plugin("b", "WorldEdit"), "vulpine"));
 
-        List<HistoryEntry> only = history.filter("a", null);
+        List<HistoryEntry> only = History.filter(history.all(), "a", null);
 
         assertEquals(1, only.size());
         assertEquals("LuckPerms", only.get(0).name());
@@ -94,8 +94,8 @@ class HistoryTest {
         history.add(HistoryEntry.trashed(plugin("a", "LuckPerms"), "VulpineFriend87"));
         history.add(HistoryEntry.trashed(plugin("b", "WorldEdit"), "Console"));
 
-        assertEquals(1, history.filter(null, "vulpinefriend87").size());
-        assertEquals("LuckPerms", history.filter(null, "VULPINEFRIEND87").get(0).name());
+        assertEquals(1, History.filter(history.all(), null, "vulpinefriend87").size());
+        assertEquals("LuckPerms", History.filter(history.all(), null, "VULPINEFRIEND87").get(0).name());
     }
 
     @Test
@@ -105,7 +105,7 @@ class HistoryTest {
         history.add(HistoryEntry.trashed(plugin("a", "LuckPerms"), "vulpine"));
         history.add(HistoryEntry.found(plugin("b", "WorldEdit"), Event.REPLACED_BY_HAND));
 
-        List<HistoryEntry> alone = history.filter(null, "catalog");
+        List<HistoryEntry> alone = History.filter(history.all(), null, "catalog");
 
         assertEquals(1, alone.size());
         assertEquals("WorldEdit", alone.get(0).name());
@@ -120,7 +120,7 @@ class HistoryTest {
         history.add(HistoryEntry.trashed(plugin("a", "LuckPerms"), "Console"));
         history.add(HistoryEntry.trashed(plugin("b", "WorldEdit"), "vulpine"));
 
-        assertEquals(1, history.filter("a", "vulpine").size());
+        assertEquals(1, History.filter(history.all(), "a", "vulpine").size());
     }
 
     @Test
@@ -173,17 +173,17 @@ class HistoryTest {
         history.add(HistoryEntry.installed(gone, "vulpine", null));
         history.add(HistoryEntry.trashed(gone, "vulpine"));
 
-        assertEquals("ess", history.projectIdFor("EssentialsX"));
-        assertEquals("ess", history.projectIdFor("essentialsx"));
-        assertEquals("ess", history.projectIdFor("ess"));
-        assertEquals(2, history.filter("ess", null).size());
+        assertEquals("ess", History.projectIdFor(history.all(), "EssentialsX"));
+        assertEquals("ess", History.projectIdFor(history.all(), "essentialsx"));
+        assertEquals("ess", History.projectIdFor(history.all(), "ess"));
+        assertEquals(2, History.filter(history.all(), "ess", null).size());
     }
 
     @Test
     @DisplayName("a plugin the log never mentions resolves to nothing")
     void unknownPluginIsNull() {
         history.add(HistoryEntry.trashed(plugin("a", "LuckPerms"), "vulpine"));
-        assertNull(history.projectIdFor("WorldEdit"));
+        assertNull(History.projectIdFor(history.all(), "WorldEdit"));
     }
 
     @Test
@@ -197,7 +197,7 @@ class HistoryTest {
         history.add(HistoryEntry.trashed(luck, "vulpine"));
         history.add(HistoryEntry.restored(luck, "vulpine"));
 
-        assertEquals(List.of("luckperms"), history.plugins());
+        assertEquals(List.of("luckperms"), History.plugins(history.all()));
     }
 
     @Test

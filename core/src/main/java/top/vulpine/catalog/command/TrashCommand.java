@@ -8,7 +8,6 @@ import revxrsal.commands.annotation.Optional;
 import revxrsal.commands.annotation.Subcommand;
 import revxrsal.commands.annotation.SuggestWith;
 import revxrsal.commands.orphan.OrphanCommand;
-import top.vulpine.catalog.Catalog;
 import top.vulpine.catalog.Errors;
 import top.vulpine.catalog.command.argument.Suggestions;
 import top.vulpine.catalog.command.navigation.ClickContext;
@@ -22,6 +21,7 @@ import top.vulpine.catalog.command.service.Lookup;
 import top.vulpine.catalog.command.service.Redraw;
 import top.vulpine.catalog.command.service.Screens;
 import top.vulpine.catalog.platform.Viewer;
+import top.vulpine.catalog.server.Server;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
 import top.vulpine.catalog.trash.model.TrashEntry;
 
@@ -32,7 +32,7 @@ import static top.vulpine.catalog.command.service.Chat.send;
  */
 public final class TrashCommand implements OrphanCommand {
 
-    private final Catalog catalog;
+    private final Server server;
 
     private final ClickContext context;
 
@@ -46,8 +46,8 @@ public final class TrashCommand implements OrphanCommand {
 
     private final Redraw redraw;
 
-    public TrashCommand(Catalog catalog, ClickContext context, Chat chat, Confirmations confirmations, Lookup lookup, Screens screens, Redraw redraw) {
-        this.catalog = catalog;
+    public TrashCommand(Server server, ClickContext context, Chat chat, Confirmations confirmations, Lookup lookup, Screens screens, Redraw redraw) {
+        this.server = server;
         this.context = context;
         this.chat = chat;
         this.confirmations = confirmations;
@@ -86,7 +86,7 @@ public final class TrashCommand implements OrphanCommand {
                     return;
                 }
 
-                TrackedPlugin tracked = catalog.restore(entry, viewer.name());
+                TrackedPlugin tracked = server.restore(entry, viewer.name());
 
                 redraw.screen(viewer, Press.screenOf(data));
                 send(viewer, Outcomes.restored(entry.displayName(), tracked != null));
@@ -124,7 +124,7 @@ public final class TrashCommand implements OrphanCommand {
                     return;
                 }
 
-                catalog.discardTrashed(entry, viewer.name());
+                server.discardTrashed(entry, viewer.name());
 
                 redraw.screen(viewer, Press.screenOf(data));
                 send(viewer, Outcomes.discarded(entry.displayName()));
@@ -141,7 +141,7 @@ public final class TrashCommand implements OrphanCommand {
 
             try {
 
-                int waiting = catalog.trashed().size();
+                int waiting = server.trash().size();
 
                 if (waiting == 0) {
                     send(viewer, Outcomes.trashAlreadyEmpty());
@@ -153,7 +153,7 @@ public final class TrashCommand implements OrphanCommand {
                     return;
                 }
 
-                int deleted = catalog.emptyTrash(viewer.name());
+                int deleted = server.emptyTrash(viewer.name());
 
                 redraw.screen(viewer, Press.screenOf(data));
                 send(viewer, Outcomes.emptied(deleted));

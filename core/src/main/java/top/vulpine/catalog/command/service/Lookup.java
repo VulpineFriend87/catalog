@@ -1,9 +1,9 @@
 package top.vulpine.catalog.command.service;
 
-import top.vulpine.catalog.Catalog;
 import top.vulpine.catalog.command.navigation.ClickContext;
 import top.vulpine.catalog.command.screen.widget.Format;
 import top.vulpine.catalog.jar.model.InstalledJar;
+import top.vulpine.catalog.modrinth.ModrinthClient;
 import top.vulpine.catalog.modrinth.Projects;
 import top.vulpine.catalog.modrinth.model.ModrinthProject;
 import top.vulpine.catalog.modrinth.model.ModrinthVersion;
@@ -11,6 +11,7 @@ import top.vulpine.catalog.modrinth.model.ReleaseChannel;
 import top.vulpine.catalog.modrinth.model.SearchHit;
 import top.vulpine.catalog.modrinth.model.SearchResults;
 import top.vulpine.catalog.modrinth.model.TeamMember;
+import top.vulpine.catalog.server.ServerState;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
 import top.vulpine.catalog.trash.model.TrashEntry;
 
@@ -24,10 +25,16 @@ import java.util.Set;
  */
 public final class Lookup {
 
-    private final Catalog catalog;
+    private final ServerState server;
 
-    public Lookup(Catalog catalog) {
-        this.catalog = catalog;
+    private final Projects projects;
+
+    private final ModrinthClient modrinth;
+
+    public Lookup(ServerState server, Projects projects, ModrinthClient modrinth) {
+        this.server = server;
+        this.projects = projects;
+        this.modrinth = modrinth;
     }
 
     /**
@@ -39,10 +46,10 @@ public final class Lookup {
      */
     public ModrinthVersion build(ModrinthProject project, String wanted, boolean incompatible) {
 
-        ModrinthVersion version = incompatible ? choose(catalog.allVersions(project.id()), wanted) : null;
+        ModrinthVersion version = incompatible ? choose(projects.allVersions(project.id()), wanted) : null;
 
         // The two lists can come from different loaders.
-        return version != null ? version : choose(catalog.compatibleVersions(project.id()), wanted);
+        return version != null ? version : choose(projects.compatibleVersions(project.id()), wanted);
     }
 
     /**
@@ -71,13 +78,15 @@ public final class Lookup {
     public TrashEntry resolveTrashed(String query) {
 
         String wanted = ClickContext.strip(query).trim();
-        TrashEntry exact = catalog.trashed(wanted);
+        List<TrashEntry> trash = server.trash();
 
-        if (exact != null) {
-            return exact;
+        for (TrashEntry entry : trash) {
+            if (wanted.equals(entry.storedAs())) {
+                return entry;
+            }
         }
 
-        for (TrashEntry entry : catalog.trashed()) {
+        for (TrashEntry entry : trash) {
 
             if (wanted.equalsIgnoreCase(entry.name())
                     || wanted.equalsIgnoreCase(entry.slug())
@@ -100,7 +109,7 @@ public final class Lookup {
 
         String wanted = query.trim();
 
-        for (InstalledJar jar : catalog.untracked()) {
+        for (InstalledJar jar : server.untracked()) {
             if (jar.fileName().equalsIgnoreCase(wanted)
                     || Format.shownName(jar).equalsIgnoreCase(wanted)) {
                 return jar;
@@ -112,14 +121,14 @@ public final class Lookup {
 
     private ModrinthProject firstSearchHit(String query) {
 
-        SearchResults results = catalog.search(query, 1, 0);
+        SearchResults results = projects.search(query, 1, 0);
 
         if (results.hits().isEmpty()) {
             return null;
         }
 
         SearchHit hit = results.hits().get(0);
-        return catalog.project(hit.slug() != null ? hit.slug() : hit.projectId());
+        return projects.project(hit.slug() != null ? hit.slug() : hit.projectId());
     }
 
     /**
@@ -128,7 +137,7 @@ public final class Lookup {
     public String author(String projectId) {
 
         try {
-            return TeamMember.credit(catalog.getModrinth().members(projectId).join());
+            return TeamMember.credit(modrinth.members(projectId).join());
         } catch (Exception e) {
             return null;
         }
@@ -144,7 +153,7 @@ public final class Lookup {
     public ModrinthVersion installedBuild(TrackedPlugin tracked) {
 
         try {
-            return catalog.getModrinth().version(tracked.versionId()).join();
+            return modrinth.version(tracked.versionId()).join();
         } catch (Exception e) {
             return null;
         }
@@ -160,7 +169,7 @@ public final class Lookup {
     public ModrinthVersion identified(InstalledJar jar) {
 
         try {
-            return catalog.getModrinth().identify(List.of(jar.sha512())).join().get(jar.sha512());
+            return modrinth.identify(List.of(jar.sha512())).join().get(jar.sha512());
         } catch (Exception e) {
             return null;
         }
@@ -169,7 +178,7 @@ public final class Lookup {
     public List<ModrinthVersion> compatibleOrEmpty(String projectId) {
 
         try {
-            return catalog.compatibleVersions(projectId);
+            return projects.compatibleVersions(projectId);
         } catch (Exception e) {
             return List.of();
         }
@@ -193,15 +202,11 @@ public final class Lookup {
 
         Set<String> ids = new HashSet<>();
 
-        for (TrackedPlugin tracked : catalog.getTracking().all()) {
+        for (TrackedPlugin tracked : server.plugins()) {
             ids.add(tracked.projectId());
         }
 
         return ids;
-    }
-
-    public ReleaseChannel defaultChannel() {
-        return catalog.getConfiguration().get().tracking.defaults.channel;
     }
 
     /**
@@ -217,7 +222,7 @@ public final class Lookup {
         String wanted = ClickContext.strip(query).trim();
         TrackedPlugin tracked = resolve(wanted);
 
-        ModrinthProject project = catalog.project(tracked != null ? tracked.projectId() : wanted);
+        ModrinthProject project = projects.project(tracked != null ? tracked.projectId() : wanted);
         return project != null ? project : firstSearchHit(wanted);
     }
 
@@ -230,7 +235,7 @@ public final class Lookup {
     public TrackedPlugin resolve(String query) {
 
         String wanted = ClickContext.strip(query).toLowerCase(Locale.ROOT);
-        List<TrackedPlugin> all = catalog.getTracking().all();
+        List<TrackedPlugin> all = server.plugins();
 
         for (TrackedPlugin tracked : all) {
             if (wanted.equalsIgnoreCase(tracked.displayName())

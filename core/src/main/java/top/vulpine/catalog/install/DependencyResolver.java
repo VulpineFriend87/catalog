@@ -1,8 +1,11 @@
 package top.vulpine.catalog.install;
 
+import top.vulpine.catalog.CatalogAction;
+import top.vulpine.catalog.Errors;
 import top.vulpine.catalog.modrinth.model.Dependency;
 import top.vulpine.catalog.modrinth.model.DependencyType;
 import top.vulpine.catalog.modrinth.model.ModrinthVersion;
+import top.vulpine.commons.log.Logger;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -96,6 +99,24 @@ public final class DependencyResolver {
         }
 
         return new Resolution(required, optional, conflicts);
+    }
+
+    /**
+     * The required dependencies a build needs that the server does not have.
+     *
+     * @param root the build being considered
+     * @return what is missing, or an empty list
+     */
+    public List<Requirement> missingFor(ModrinthVersion root) {
+
+        try {
+            return resolve(root).missing();
+        } catch (Exception e) {
+            // An answer nobody can get is not evidence of a missing dependency.
+            Logger.debug(CatalogAction.UPDATE, "Could not resolve dependencies for "
+                    + root.versionNumber() + ": " + Errors.rootMessage(e));
+            return List.of();
+        }
     }
 
     /**

@@ -20,10 +20,12 @@ import top.vulpine.catalog.command.screen.VersionsPage;
 import top.vulpine.catalog.command.service.Chat;
 import top.vulpine.catalog.command.service.Confirmations;
 import top.vulpine.catalog.command.service.Lookup;
+import top.vulpine.catalog.modrinth.Projects;
 import top.vulpine.catalog.modrinth.model.ModrinthProject;
 import top.vulpine.catalog.modrinth.model.ModrinthVersion;
 import top.vulpine.catalog.modrinth.model.ReleaseChannel;
 import top.vulpine.catalog.platform.Viewer;
+import top.vulpine.catalog.server.ServerState;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
 
 import java.util.EnumMap;
@@ -39,6 +41,10 @@ public final class VersionsCommand implements OrphanCommand {
 
     private final Catalog catalog;
 
+    private final ServerState server;
+
+    private final Projects projects;
+
     private final ClickContext context;
 
     private final Chat chat;
@@ -47,8 +53,11 @@ public final class VersionsCommand implements OrphanCommand {
 
     private final Lookup lookup;
 
-    public VersionsCommand(Catalog catalog, ClickContext context, Chat chat, Confirmations confirmations, Lookup lookup) {
+    public VersionsCommand(Catalog catalog, ServerState server, Projects projects, ClickContext context,
+                           Chat chat, Confirmations confirmations, Lookup lookup) {
         this.catalog = catalog;
+        this.server = server;
+        this.projects = projects;
         this.context = context;
         this.chat = chat;
         this.confirmations = confirmations;
@@ -73,7 +82,7 @@ public final class VersionsCommand implements OrphanCommand {
             try {
 
                 TrackedPlugin tracked = lookup.resolve(query);
-                ModrinthProject project = catalog.project(tracked != null
+                ModrinthProject project = projects.project(tracked != null
                         ? tracked.projectId() : query);
 
                 if (project == null) {
@@ -81,20 +90,20 @@ public final class VersionsCommand implements OrphanCommand {
                     return;
                 }
 
-                TrackedPlugin installed = catalog.getTracking().byProjectId(project.id());
+                TrackedPlugin installed = server.plugin(project.id());
                 boolean untracked = installed == null
-                        && catalog.getLibrary().untrackedJar(project.id()) != null;
-                List<ModrinthVersion> builds = incompatible ? catalog.allVersions(project.id())
-                        : catalog.compatibleVersions(project.id());
+                        && server.untracked(project.id()) != null;
+                List<ModrinthVersion> builds = incompatible ? projects.allVersions(project.id())
+                        : projects.compatibleVersions(project.id());
 
                 if (all) {
                     send(viewer, VersionsPage.allVersions(project, builds, installed, untracked,
-                            catalog.gameVersion(), catalog.gameVersions(), incompatible, page,
+                            server.target().gameVersion(), catalog.gameVersions(), incompatible, page,
                             Press.screenOf(data)));
                     return;
                 }
 
-                send(viewer, VersionsPage.versions(project, catalog.gameVersion(), catalog.gameVersions(),
+                send(viewer, VersionsPage.versions(project, server.target().gameVersion(), catalog.gameVersions(),
                         newestOfEachChannel(builds), installed, untracked, incompatible,
                         Press.screenOf(data)));
 

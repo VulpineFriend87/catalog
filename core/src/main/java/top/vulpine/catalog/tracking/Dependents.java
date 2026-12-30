@@ -21,25 +21,23 @@ import java.util.function.Function;
  */
 public final class Dependents {
 
-    private final TrackingStore tracking;
     private final Function<Collection<String>, Map<String, ModrinthVersion>> identify;
 
     /**
      * @param identify maps hashes to the build each one is
      */
-    public Dependents(TrackingStore tracking,
-                      Function<Collection<String>, Map<String, ModrinthVersion>> identify) {
-        this.tracking = tracking;
+    public Dependents(Function<Collection<String>, Map<String, ModrinthVersion>> identify) {
         this.identify = identify;
     }
 
     /**
      * The installed plugins that name this one as a required dependency.
      *
-     * @param plugin the plugin about to be removed
+     * @param plugin  the plugin about to be removed
+     * @param plugins every managed plugin
      * @return what would be left without a dependency, or an empty list
      */
-    public List<TrackedPlugin> of(TrackedPlugin plugin) {
+    public List<TrackedPlugin> of(TrackedPlugin plugin, List<TrackedPlugin> plugins) {
 
         if (plugin.projectId() == null) {
             return List.of();
@@ -47,7 +45,7 @@ public final class Dependents {
 
         List<String> hashes = new ArrayList<>();
 
-        for (TrackedPlugin other : tracking.all()) {
+        for (TrackedPlugin other : plugins) {
 
             if (!other.projectId().equals(plugin.projectId()) && other.sha512() != null) {
                 hashes.add(other.sha512());
@@ -58,10 +56,10 @@ public final class Dependents {
             return List.of();
         }
 
-        Map<String, ModrinthVersion> installed;
+        Map<String, ModrinthVersion> builds;
 
         try {
-            installed = identify.apply(hashes);
+            builds = identify.apply(hashes);
         } catch (Exception e) {
             // Treated as nothing depending on it.
             Logger.debug(CatalogAction.TRACK, "Could not check what depends on "
@@ -71,9 +69,9 @@ public final class Dependents {
 
         List<TrackedPlugin> dependents = new ArrayList<>();
 
-        for (TrackedPlugin other : tracking.all()) {
+        for (TrackedPlugin other : plugins) {
 
-            ModrinthVersion version = other.sha512() == null ? null : installed.get(other.sha512());
+            ModrinthVersion version = other.sha512() == null ? null : builds.get(other.sha512());
 
             if (version == null || other.projectId().equals(plugin.projectId())) {
                 continue;

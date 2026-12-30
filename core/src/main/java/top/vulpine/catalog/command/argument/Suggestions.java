@@ -7,7 +7,9 @@ import revxrsal.commands.node.ExecutionContext;
 import revxrsal.commands.stream.StringStream;
 import top.vulpine.catalog.Catalog;
 import top.vulpine.catalog.command.screen.widget.Format;
+import top.vulpine.catalog.history.History;
 import top.vulpine.catalog.jar.model.InstalledJar;
+import top.vulpine.catalog.server.ServerState;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
 import top.vulpine.catalog.trash.model.TrashEntry;
 
@@ -36,7 +38,7 @@ public final class Suggestions {
 
             List<String> names = new ArrayList<>();
 
-            for (InstalledJar jar : context.lamp().dependency(Catalog.class).untracked()) {
+            for (InstalledJar jar : server(context).untracked()) {
                 names.add(Format.shownName(jar));
             }
 
@@ -50,7 +52,7 @@ public final class Suggestions {
 
         @Override
         public Collection<String> getSuggestions(@NotNull ExecutionContext<CommandActor> context) {
-            return matching(context, context.lamp().dependency(Catalog.class).loggedPlugins());
+            return matching(context, History.plugins(server(context).history()));
         }
 
     }
@@ -108,7 +110,7 @@ public final class Suggestions {
         @Override
         public Collection<String> getSuggestions(@NotNull ExecutionContext<CommandActor> context) {
 
-            Set<String> waiting = context.lamp().dependency(Catalog.class).updatesByProject().keySet();
+            Set<String> waiting = server(context).updates().keySet();
             List<String> names = names(context, plugin -> waiting.contains(plugin.projectId()));
 
             if (!names.isEmpty()) {
@@ -148,7 +150,7 @@ public final class Suggestions {
 
             List<String> names = new ArrayList<>();
 
-            for (TrashEntry entry : context.lamp().dependency(Catalog.class).trashed()) {
+            for (TrashEntry entry : server(context).trash()) {
                 names.add(quoted(entry.displayName()));
             }
 
@@ -165,7 +167,7 @@ public final class Suggestions {
 
             List<String> names = new ArrayList<>();
 
-            for (TrashEntry entry : context.lamp().dependency(Catalog.class).trashed()) {
+            for (TrashEntry entry : server(context).trash()) {
                 names.add(quoted(entry.displayName()));
             }
 
@@ -223,12 +225,15 @@ public final class Suggestions {
         return trimmed.startsWith("\"") ? trimmed.substring(1) : trimmed;
     }
 
+    private static ServerState server(ExecutionContext<CommandActor> context) {
+        return context.lamp().dependency(Catalog.class).getLocal();
+    }
+
     private static List<String> names(ExecutionContext<CommandActor> context, Predicate<TrackedPlugin> filter) {
 
-        Catalog catalog = context.lamp().dependency(Catalog.class);
         List<String> names = new ArrayList<>();
 
-        for (TrackedPlugin tracked : catalog.getTracking().all()) {
+        for (TrackedPlugin tracked : server(context).plugins()) {
 
             if (filter.test(tracked)) {
                 names.add(suggestionFor(tracked));

@@ -5,7 +5,6 @@ import revxrsal.commands.annotation.Named;
 import revxrsal.commands.annotation.Subcommand;
 import revxrsal.commands.annotation.SuggestWith;
 import revxrsal.commands.orphan.OrphanCommand;
-import top.vulpine.catalog.Catalog;
 import top.vulpine.catalog.command.argument.Suggestions;
 import top.vulpine.catalog.command.navigation.ClickContext;
 import top.vulpine.catalog.command.navigation.Press;
@@ -16,6 +15,7 @@ import top.vulpine.catalog.command.service.Installs;
 import top.vulpine.catalog.command.service.Lookup;
 import top.vulpine.catalog.command.service.Redraw;
 import top.vulpine.catalog.platform.Viewer;
+import top.vulpine.catalog.server.Server;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
 
 import static top.vulpine.catalog.command.service.Chat.send;
@@ -25,7 +25,7 @@ import static top.vulpine.catalog.command.service.Chat.send;
  */
 public final class UpdateCommand implements OrphanCommand {
 
-    private final Catalog catalog;
+    private final Server server;
 
     private final ClickContext context;
 
@@ -37,8 +37,8 @@ public final class UpdateCommand implements OrphanCommand {
 
     private final Redraw redraw;
 
-    public UpdateCommand(Catalog catalog, ClickContext context, Chat chat, Lookup lookup, Installs installs, Redraw redraw) {
-        this.catalog = catalog;
+    public UpdateCommand(Server server, ClickContext context, Chat chat, Lookup lookup, Installs installs, Redraw redraw) {
+        this.server = server;
         this.context = context;
         this.chat = chat;
         this.lookup = lookup;
@@ -92,7 +92,7 @@ public final class UpdateCommand implements OrphanCommand {
 
         chat.runAsync(viewer, () -> {
 
-            if (!catalog.cancelUpdate(tracked, viewer.name())) {
+            if (!server.cancelUpdate(tracked, viewer.name())) {
                 send(viewer, Outcomes.failed("Could not delete the downloaded build for "
                         + tracked.displayName() + ", see the console."));
                 return;
