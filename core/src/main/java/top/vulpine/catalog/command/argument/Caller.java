@@ -8,7 +8,7 @@ import top.vulpine.catalog.platform.Viewer;
  * <p>Always a command's first parameter. An annotation on it makes Lamp ask for the server in every
  * path.</p>
  *
- * @param server the name after {@code on}, or null without it
+ * @param server the name after {@code on}, or null for this server
  */
 public record Caller(Viewer viewer, String server) {
 }

@@ -3,7 +3,6 @@ package top.vulpine.catalog.command.permission;
 import net.kyori.adventure.text.Component;
 import revxrsal.commands.annotation.Subcommand;
 import top.vulpine.catalog.command.navigation.ClickContext;
-import top.vulpine.catalog.command.permission.RequiresPermission;
 import top.vulpine.catalog.command.screen.widget.Widgets;
 import top.vulpine.catalog.platform.Viewer;
 
@@ -21,7 +20,10 @@ import java.util.Set;
  */
 public final class CommandPermissions {
 
-    /** Held by anyone with at least one {@code catalog.command.*} node. */
+    /** The nodes for other servers: {@code catalog.on.<server>.<command>}. */
+    public static final String REMOTE = "on";
+
+    /** Held by anyone with at least one {@code catalog.command.*} or {@code catalog.on.*} node. */
     public static final String ANY = "command";
 
     /** The start of a path that names a server. */
@@ -110,15 +112,45 @@ public final class CommandPermissions {
     public boolean allows(Viewer viewer, String command) {
 
         String[] words = words(command);
+        String node = nodeFor(command);
 
-        // The command inside /catalog on <server>.
-        if (words.length > 3 && words[1].equals("on")) {
-            String inner = words[0] + " " + String.join(" ", Arrays.copyOfRange(words, 3, words.length));
-            return runsOnAnyServer(inner) && allows(viewer, inner);
+        if (node == null || words.length == 1 || !words[1].equals("on")) {
+            return node == null || allowsOn(viewer, null, node);
         }
 
-        String node = nodeFor(command);
-        return node == null || viewer.has(node);
+        if (words.length == 2) {
+            return viewer.hasAny(REMOTE);
+        }
+
+        if (words.length == 3) {
+            return allowsOn(viewer, words[2], node);
+        }
+
+        // The command inside /catalog on <server>.
+        String inner = words[0] + " " + String.join(" ", Arrays.copyOfRange(words, 3, words.length));
+        return runsOnAnyServer(inner) && allowsOn(viewer, words[2], nodeFor(inner));
+    }
+
+    /**
+     * @param server the server the command is about, or null for this one
+     * @param node   the node on the command's {@link RequiresPermission}
+     * @return whether the viewer may run the command there
+     */
+    public static boolean allowsOn(Viewer viewer, String server, String node) {
+
+        if (server != null) {
+            return viewer.has(REMOTE + "." + server + node.substring(ANY.length()));
+        }
+
+        return node.equals(ANY) ? viewer.hasAny(ANY) || viewer.hasAny(REMOTE) : viewer.has(node);
+    }
+
+    /**
+     * @param server a server's name, or null for this one
+     * @return whether the viewer may run at least one command there
+     */
+    public static boolean allowsAnyOn(Viewer viewer, String server) {
+        return viewer.hasAny(server == null ? ANY : REMOTE + "." + server);
     }
 
     private static String[] words(String command) {

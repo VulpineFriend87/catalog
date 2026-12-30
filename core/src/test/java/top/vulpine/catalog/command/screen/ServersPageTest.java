@@ -185,6 +185,11 @@ class ServersPageTest {
             return true;
         }
 
+        @Override
+        public boolean hasAny(String node) {
+            return true;
+        }
+
     }
 
 }

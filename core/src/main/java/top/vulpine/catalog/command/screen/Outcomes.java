@@ -220,6 +220,13 @@ public final class Outcomes {
                 .build();
     }
 
+    public static Component notAllowedOn(String server) {
+        return line()
+                .append(Component.text("No permission on ", MUTED))
+                .append(Component.text(server, TEXT))
+                .build();
+    }
+
     public static Component unknownServer(String name) {
         return line()
                 .append(Component.text(name, TEXT))

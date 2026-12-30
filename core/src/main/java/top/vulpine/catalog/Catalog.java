@@ -284,6 +284,14 @@ public final class Catalog {
         return namesOf(known());
     }
 
+    /**
+     * @param server a server's name
+     * @return the name, or null when it is this server's
+     */
+    public String elsewhere(String server) {
+        return server.equals(serverName) ? null : server;
+    }
+
     private static List<String> namesOf(List<Peer> peers) {
         return peers.stream().map(Peer::name).toList();
     }

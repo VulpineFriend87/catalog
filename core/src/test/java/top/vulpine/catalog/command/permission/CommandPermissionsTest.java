@@ -76,7 +76,13 @@ class CommandPermissionsTest {
 
             @Override
             public boolean has(String node) {
-                return !node.equals("command.trash");
+                return Set.of("command.uninstall", "command.trash", "on.survival.info", "on.survival.uninstall",
+                        "on.creative.list").contains(node);
+            }
+
+            @Override
+            public boolean hasAny(String node) {
+                return true;
             }
         };
 
@@ -84,6 +90,11 @@ class CommandPermissionsTest {
         assertFalse(PERMISSIONS.allows(reader, "/catalog on survival trash"));
         assertTrue(PERMISSIONS.allows(reader, "/catalog uninstall luckperms"));
         assertFalse(PERMISSIONS.allows(reader, "/catalog on survival uninstall luckperms"));
+
+        assertFalse(PERMISSIONS.allows(reader, "/catalog info luckperms"));
+        assertFalse(PERMISSIONS.allows(reader, "/catalog on creative info luckperms"));
+        assertTrue(PERMISSIONS.allows(reader, "/catalog on creative"));
+        assertFalse(PERMISSIONS.allows(reader, "/catalog on survival"));
     }
 
     @Test

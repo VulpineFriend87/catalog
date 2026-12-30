@@ -19,9 +19,15 @@ public interface Viewer {
 
     /**
      * @param node a node below {@code catalog.} such as {@code command.list}
-     * @return whether the viewer holds it, a wildcard above it, or any node below it
+     * @return whether the viewer holds it or a node above it
      */
     boolean has(String node);
+
+    /**
+     * @param node a node below {@code catalog.} such as {@code command}
+     * @return whether the viewer holds it, a node above it, or any node below it
+     */
+    boolean hasAny(String node);
 
     void send(Component line);
 

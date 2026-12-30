@@ -61,6 +61,8 @@ class OnServerTest {
 
     private Lamp<CommandActor> lamp;
 
+    private Catalog catalog;
+
     /** The tree the client completes and checks a line against. */
     private final CommandDispatcher<CommandActor> brigadier = new CommandDispatcher<>();
 
@@ -79,11 +81,10 @@ class OnServerTest {
         network.online.add("survival");
 
         // Never started. Only the network is there.
-        Catalog catalog = new Catalog(new FakePlatform(Path.of("")), Config::new);
+        catalog = new Catalog(new FakePlatform(Path.of("")), Config::new);
         catalog.join(network, "lobby");
 
         lamp = Lamp.<CommandActor>builder()
-                .permissionFactory((annotations, l) -> actor -> true)
                 .accept(new Callers<>(actor -> console))
                 .dependency(Catalog.class, catalog)
                 .build();
@@ -193,6 +194,91 @@ class OnServerTest {
                         line + " offers " + command);
             }
         }
+    }
+
+    /**
+     * @return whether the line got past the permissions
+     */
+    private boolean permitted(String line) {
+
+        boolean accepted = accepted(line);
+
+        // This server has nothing to show in a test.
+        if (accepted && !line.contains(" on ")) {
+            return true;
+        }
+
+        String shown = run(line);
+        boolean refused = shown.contains("No permission on") || shown.contains("do not have permission")
+                || shown.contains("Too many arguments");
+
+        // What Brigadier hides is refused when it is dispatched anyway.
+        assertTrue(accepted || refused, line + "\n" + shown);
+        return !refused;
+    }
+
+    @Test
+    @DisplayName("the permissions of this server and of the others are apart")
+    void permissions() {
+
+        console.nodes = List.of("command.list", "on.survival.list");
+        assertTrue(permitted("catalog list"));
+        assertTrue(permitted("catalog on survival list"));
+        assertTrue(permitted("catalog on survival"));
+        assertFalse(permitted("catalog trash"));
+        assertFalse(permitted("catalog on survival trash"));
+
+        // Everything on survival and nothing here.
+        console.nodes = List.of("on.survival");
+        for (String line : List.of("list", "trash", "history", "settings luckperms")) {
+            assertFalse(permitted("catalog " + line), line);
+            assertTrue(permitted("catalog on survival " + line), line);
+        }
+        assertTrue(permitted("catalog"));
+
+        // The name of this server changes nothing.
+        network.inventories.put("lobby", network.inventories.get("survival").replace("\"survival\"", "\"lobby\""));
+        catalog.peers();
+        console.nodes = List.of("on.survival", "on.lobby");
+        assertEquals("\nNo permission on lobby", run("catalog on lobby list"));
+
+        console.nodes = List.of("command");
+        assertTrue(permitted("catalog list"));
+        assertFalse(permitted("catalog on survival list"));
+        assertFalse(permitted("catalog on nowhere list"));
+
+        console.nodes = List.of();
+        assertFalse(permitted("catalog"));
+        assertFalse(permitted("catalog on survival list"));
+    }
+
+    @Test
+    @DisplayName("one server's permissions say nothing about another")
+    void permissionsOfEachServer() {
+
+        network.inventories.put("proxy", network.inventories.get("survival").replace("\"survival\"", "\"proxy\""));
+        catalog.peers();
+
+        console.nodes = List.of("on.survival", "on.proxy.trash");
+
+        assertEquals(List.of("proxy", "survival"), complete("catalog on "));
+        assertEquals("\nNo permission on proxy", run("catalog on proxy list"));
+        assertTrue(permitted("catalog on proxy trash"));
+        assertEquals("\nNo permission on proxy", run("catalog on proxy info luckperms"));
+
+        // Nothing leaks through completion.
+        assertEquals(List.of(), complete("catalog on proxy info "));
+        assertEquals(List.of(), suggested("catalog on proxy info "));
+        assertEquals(List.of("LuckPerms"), complete("catalog on survival info Lu"));
+
+        console.nodes = List.of("on.survival");
+        assertEquals(List.of("survival"), complete("catalog on "));
+        assertEquals(List.of("survival"), suggested("catalog on "));
+        assertEquals(List.of("on"), complete("catalog o"));
+
+        console.nodes = List.of("command.info");
+        assertEquals(List.of(), complete("catalog o"));
+        assertEquals(List.of(), suggested("catalog on "));
     }
 
     @Test
@@ -314,6 +400,9 @@ class OnServerTest {
         /** Players get buttons. The console gets their commands as text. */
         private boolean player;
 
+        /** The permissions it holds. */
+        private List<String> nodes = List.of("command", "on");
+
         @Override
         public @NotNull String name() {
             return "CONSOLE";
@@ -361,7 +450,12 @@ class OnServerTest {
 
         @Override
         public boolean has(String node) {
-            return true;
+            return nodes.stream().anyMatch(held -> node.equals(held) || node.startsWith(held + "."));
+        }
+
+        @Override
+        public boolean hasAny(String node) {
+            return has(node) || nodes.stream().anyMatch(held -> held.startsWith(node + "."));
         }
 
     }

@@ -3,8 +3,10 @@ package top.vulpine.catalog.paper;
 import net.kyori.adventure.text.Component;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
-import org.bukkit.permissions.PermissionAttachmentInfo;
 import top.vulpine.catalog.platform.Viewer;
+
+import java.util.List;
+import java.util.Locale;
 
 /**
  * The {@link Viewer} of a Bukkit command sender.
@@ -34,28 +36,36 @@ public final class PaperViewer implements Viewer {
         sender.sendMessage(line);
     }
 
+    /**
+     * The most specific node that is set decides. {@code catalog.admin} grants what none decides.
+     */
     @Override
     public boolean has(String base) {
 
-        if (sender.hasPermission(ROOT + ".admin") || sender.hasPermission(ROOT + ".*")) {
-            return true;
-        }
+        String node = node(base);
 
-        String node = ROOT + "." + base.toLowerCase(java.util.Locale.ROOT);
-
-        if (sender.hasPermission(node) || sender.hasPermission(node + ".*")) {
-            return true;
-        }
-
-        String prefix = node + ".";
-
-        for (PermissionAttachmentInfo granted : sender.getEffectivePermissions()) {
-            if (granted.getValue() && granted.getPermission().startsWith(prefix)) {
-                return true;
+        for (String name = node; !name.isEmpty(); name = name.substring(0, Math.max(name.lastIndexOf('.'), 0))) {
+            for (String set : List.of(name, name + ".*")) {
+                if (sender.isPermissionSet(set)) {
+                    return sender.hasPermission(set);
+                }
             }
         }
 
-        return false;
+        return sender.hasPermission(node) || sender.hasPermission(ROOT + ".admin");
+    }
+
+    @Override
+    public boolean hasAny(String base) {
+
+        String prefix = node(base) + ".";
+
+        return has(base) || sender.getEffectivePermissions().stream()
+                .anyMatch(granted -> granted.getValue() && granted.getPermission().startsWith(prefix));
+    }
+
+    private static String node(String base) {
+        return ROOT + "." + base.toLowerCase(Locale.ROOT);
     }
 
 }

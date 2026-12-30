@@ -42,12 +42,20 @@ public final class VelocityViewer implements Viewer {
         String node = base.toLowerCase(Locale.ROOT);
 
         // A player's /catalog goes to the backend. On the proxy only the console runs commands.
-        if (isPlayer() && node.startsWith(CommandPermissions.ANY)) {
+        if (isPlayer() && (node.startsWith(CommandPermissions.ANY) || node.startsWith(CommandPermissions.REMOTE))) {
             return false;
         }
 
         return source.hasPermission(ROOT + ".admin") || source.hasPermission(ROOT + ".*")
                 || source.hasPermission(ROOT + "." + node);
+    }
+
+    /**
+     * Velocity cannot list permissions. The console holds them all.
+     */
+    @Override
+    public boolean hasAny(String base) {
+        return has(base);
     }
 
 }

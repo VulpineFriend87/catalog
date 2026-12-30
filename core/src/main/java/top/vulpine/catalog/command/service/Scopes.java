@@ -66,10 +66,6 @@ public final class Scopes {
      */
     private Scope open(Viewer viewer, String name) {
 
-        if (name.equals(catalog.getServerName())) {
-            return here;
-        }
-
         List<Peer> peers;
 
         try {

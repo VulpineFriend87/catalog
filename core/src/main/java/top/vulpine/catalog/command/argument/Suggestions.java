@@ -6,10 +6,13 @@ import revxrsal.commands.command.CommandActor;
 import revxrsal.commands.node.ExecutionContext;
 import revxrsal.commands.stream.StringStream;
 import top.vulpine.catalog.Catalog;
+import top.vulpine.catalog.command.permission.CommandPermissions;
+import top.vulpine.catalog.command.permission.PathPermission;
 import top.vulpine.catalog.command.screen.widget.Format;
 import top.vulpine.catalog.history.History;
 import top.vulpine.catalog.jar.model.InstalledJar;
 import top.vulpine.catalog.network.model.Peer;
+import top.vulpine.catalog.platform.Viewer;
 import top.vulpine.catalog.server.ServerState;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
 import top.vulpine.catalog.trash.model.TrashEntry;
@@ -190,10 +193,12 @@ public final class Suggestions {
     }
 
     /**
-     * The servers on the network.
+     * The servers the viewer may run at least one command on.
      */
-    static Collection<String> servers(Catalog catalog, StringStream input) {
-        return matching(input, catalog.knownServers());
+    static Collection<String> servers(Catalog catalog, Viewer viewer, StringStream input) {
+        return matching(input, catalog.knownServers().stream()
+                .filter(server -> CommandPermissions.allowsAnyOn(viewer, catalog.elsewhere(server)))
+                .toList());
     }
 
     /**
@@ -274,7 +279,7 @@ public final class Suggestions {
     /**
      * What the server the line is about holds.
      *
-     * @return nothing when the line names a server that cannot be read
+     * @return nothing when the line names a server that cannot be read or the actor may not see
      */
     private static <T> List<T> read(ExecutionContext<CommandActor> context,
                                     Function<ServerState, Collection<T>> field) {
@@ -284,12 +289,22 @@ public final class Suggestions {
         // Lamp has not read the server yet when it completes a flag.
         String[] words = context.input().source().split(" ");
 
-        if (words.length < 3 || !words[1].equalsIgnoreCase("on") || words[2].equals(catalog.getServerName())) {
+        if (words.length < 3 || !words[1].equalsIgnoreCase("on")) {
+            return List.copyOf(field.apply(catalog.getLocal()));
+        }
+
+        String server = catalog.elsewhere(words[2]);
+
+        if (!PathPermission.allowsOn(context.command(), context.actor(), server)) {
+            return List.of();
+        }
+
+        if (server == null) {
             return List.copyOf(field.apply(catalog.getLocal()));
         }
 
         for (Peer peer : catalog.known()) {
-            if (peer.name().equals(words[2]) && peer.state() != null) {
+            if (peer.name().equals(server) && peer.state() != null) {
                 return List.copyOf(field.apply(peer.state()));
             }
         }

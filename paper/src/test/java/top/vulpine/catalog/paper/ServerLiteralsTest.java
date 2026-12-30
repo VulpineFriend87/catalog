@@ -42,7 +42,7 @@ class ServerLiteralsTest {
     @DisplayName("only the servers on the network are accepted")
     void knownServers() {
 
-        ServerLiterals.name(client.getRoot(), List.of("folia", "proxy"));
+        ServerLiterals.name(client.getRoot(), List.of("folia", "proxy"), (server, command) -> true);
 
         for (String root : List.of("catalog", "cata", "catalog:cata")) {
             assertTrue(accepted(root + " on folia"), root);
@@ -57,16 +57,29 @@ class ServerLiteralsTest {
     }
 
     @Test
+    @DisplayName("each server only takes the commands the player may run there")
+    void permissions() {
+
+        ServerLiterals.name(client.getRoot(), List.of("folia", "proxy", "hub"),
+                (server, command) -> server.equals("folia") || server.equals("proxy") && command.equals("info"));
+
+        assertTrue(accepted("cata on folia"));
+        assertTrue(accepted("cata on proxy info luckperms"));
+        assertFalse(accepted("cata on proxy"));
+        assertFalse(accepted("cata on hub info luckperms"));
+    }
+
+    @Test
     @DisplayName("another plugin's command is left alone")
     void otherCommands() {
-        ServerLiterals.name(client.getRoot(), List.of("folia"));
+        ServerLiterals.name(client.getRoot(), List.of("folia"), (server, command) -> true);
         assertTrue(accepted("other on nowhere"));
     }
 
     @Test
     @DisplayName("the argument stays while no server is known")
     void noServers() {
-        ServerLiterals.name(client.getRoot(), List.of());
+        ServerLiterals.name(client.getRoot(), List.of(), (server, command) -> true);
         assertTrue(accepted("cata on nowhere"));
     }
 
