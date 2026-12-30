@@ -1,27 +1,30 @@
 package top.vulpine.catalog.network.model;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParseException;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.experimental.Accessors;
-import top.vulpine.catalog.history.HistoryEntry;
-import top.vulpine.catalog.modrinth.model.ReleaseChannel;
-import top.vulpine.catalog.tracking.model.TrackedPlugin;
-import top.vulpine.catalog.trash.model.TrashEntry;
-import top.vulpine.catalog.update.model.UpdateCandidate;
+import top.vulpine.catalog.json.Json;
+import top.vulpine.catalog.server.ServerState;
+import top.vulpine.catalog.server.Snapshot;
 
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.List;
-import java.util.Map;
 
 /**
  * What one server publishes to the network.
+ *
+ * <p>Every field but {@code state} keeps its name and type in every protocol.</p>
  */
 @Getter
 @Builder
 @Accessors(fluent = true)
 public final class Inventory {
+
+    /**
+     * The format of the state. Raised when a field of it is removed, renamed or changes meaning.
+     */
+    public static final int PROTOCOL = 1;
 
     private String server;
 
@@ -34,68 +37,43 @@ public final class Inventory {
     /** The Catalog version the server runs. */
     private String catalog;
 
+    /** The {@link #PROTOCOL} of the Catalog that published it. */
+    private int protocol;
+
     private Instant publishedAt;
 
-    private List<Plugin> plugins;
-
-    /** How many jars Catalog could manage but does not. */
-    private int untracked;
-
-    /** What Catalog did. Newest first. */
-    private List<HistoryEntry> history;
-
-    /** What was removed and can still be restored. Newest first. */
-    private List<TrashEntry> trash;
+    /** A {@link Snapshot} as JSON. */
+    private JsonElement state;
 
     /**
-     * @param updates the open updates by project id
+     * @return what the server held, or null when it was published with another protocol
      */
-    public static List<Plugin> plugins(Collection<TrackedPlugin> tracked, Map<String, UpdateCandidate> updates) {
+    public ServerState state() {
 
-        List<Plugin> out = new ArrayList<>();
-
-        for (TrackedPlugin plugin : tracked) {
-
-            UpdateCandidate update = updates.get(plugin.projectId());
-
-            out.add(Plugin.builder()
-                    .projectId(plugin.projectId())
-                    .slug(plugin.slug())
-                    .name(plugin.displayName())
-                    .version(plugin.versionNumber())
-                    .update(update == null ? null : update.to())
-                    .channel(plugin.channel())
-                    .autoUpdate(plugin.autoUpdate())
-                    .held(plugin.isPinned())
-                    .waiting(plugin.awaitingRestart())
-                    .build());
+        if (protocol != PROTOCOL) {
+            return null;
         }
 
-        return out;
+        try {
+            return Json.compact().fromJson(state, Snapshot.class);
+        } catch (JsonParseException e) {
+            return null;
+        }
     }
 
     /**
-     * One managed plugin.
+     * Builder methods Lombok does not generate.
      */
-    @Getter
-    @Builder
-    @Accessors(fluent = true)
-    public static final class Plugin {
+    public static final class InventoryBuilder {
 
-        private String projectId;
-        private String slug;
-        private String name;
-        private String version;
-
-        /** The version on offer, or null when it is up to date. */
-        private String update;
-
-        private ReleaseChannel channel;
-        private boolean autoUpdate;
-        private boolean held;
-
-        /** Whether it waits for a restart. */
-        private boolean waiting;
+        /**
+         * Stores the state in the current {@link #PROTOCOL}.
+         */
+        public InventoryBuilder holding(ServerState server) {
+            this.protocol = PROTOCOL;
+            this.state = Json.compact().toJsonTree(Snapshot.of(server));
+            return this;
+        }
 
     }
 

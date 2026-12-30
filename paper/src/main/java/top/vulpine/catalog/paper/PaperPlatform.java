@@ -1,6 +1,7 @@
 package top.vulpine.catalog.paper;
 
 import com.tcoded.folialib.impl.PlatformScheduler;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 import top.vulpine.catalog.install.InstallException;
@@ -204,6 +205,16 @@ public final class PaperPlatform implements Platform {
     @Override
     public void repeat(Runnable task, Duration period) {
         scheduler.runTimerAsync(task, period.toMillis(), period.toMillis(), TimeUnit.MILLISECONDS);
+    }
+
+    /**
+     * Sends every player the command tree again.
+     */
+    @Override
+    public void serversChanged() {
+        for (Player player : plugin.getServer().getOnlinePlayers()) {
+            scheduler.runAtEntity(player, wrapped -> player.updateCommands());
+        }
     }
 
 }

@@ -125,4 +125,10 @@ public interface Platform {
      */
     void repeat(Runnable task, Duration period);
 
+    /**
+     * Another server joined the network or was forgotten.
+     */
+    default void serversChanged() {
+    }
+
 }

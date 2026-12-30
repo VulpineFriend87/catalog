@@ -1,11 +1,10 @@
 package top.vulpine.catalog.command.screen;
 
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.event.HoverEvent;
-import top.vulpine.catalog.command.screen.widget.Pager;
 import top.vulpine.catalog.command.navigation.Press;
 import top.vulpine.catalog.command.navigation.Screen;
+import top.vulpine.catalog.command.screen.widget.Pager;
 import top.vulpine.catalog.trash.model.TrashEntry;
 
 import java.util.ArrayList;
@@ -31,9 +30,8 @@ public final class TrashPage {
      *
      * <p>Newest removal first.</p>
      *
-     * @param server the server the trash belongs to, or null for this one. Another server's trash
-     *               is only shown.
-     * @param networked whether other servers can be shown
+     * @param server    the server the trash belongs to, or null for this one
+     * @param networked whether this server is on a network
      */
     public static List<Component> trash(List<TrashEntry> entries, int retentionDays, int page,
                                         String server, boolean networked) {
@@ -53,31 +51,26 @@ public final class TrashPage {
             return out;
         }
 
-        if (server == null) {
-            out.add(Component.text(INDENT + (retentionDays > 0
-                    ? "Deleted after " + retentionDays + " days."
-                    : "Kept until you delete them."), MUTED));
-        }
+        out.add(Component.text(INDENT + (retentionDays > 0
+                ? "Deleted after " + retentionDays + " days."
+                : "Kept until you delete them."), MUTED));
 
         out.add(Component.empty());
 
         for (TrashEntry entry : pager.slice(entries)) {
-            out.add(trashRow(entry, server == null));
+            out.add(trashRow(entry, server));
         }
 
         out.add(Component.empty());
 
         List<Component> row = new ArrayList<>();
 
-        if (server == null) {
-            row.add(button("Empty", from("/catalog trash delete all", new Screen.TrashScreen().token()),
-                    DANGER, "Delete everything in the trash"));
-        }
-
+        row.add(button("Empty", from(on("/catalog trash delete all", server), new Screen.TrashScreen().token()),
+                DANGER, "Delete everything in the trash"));
         row.add(button("Plugins", on("/catalog list", server), MUTED, "Back to the plugin list"));
 
         if (networked) {
-            row.add(switchServer("trash", server));
+            row.add(networkButton());
         }
 
         out.add(pager.footer(row, "Newer", "Older", shown -> on("/catalog trash --page " + shown, server)));
@@ -86,9 +79,9 @@ public final class TrashPage {
     }
 
     /**
-     * @param actions whether the row can be restored and deleted from here
+     * @param server the server the trash belongs to, or null for this one
      */
-    private static Component trashRow(TrashEntry entry, boolean actions) {
+    private static Component trashRow(TrashEntry entry, String server) {
 
         Component hover = Component.text(entry.displayName(), TEXT)
                 .append(Component.newline())
@@ -103,29 +96,28 @@ public final class TrashPage {
                         ? "Not a Modrinth plugin. Restoring only puts the file back."
                         : "Restoring puts it back and tracks it again.", MUTED));
 
-        TextComponent.Builder row = line()
+        String here = new Screen.TrashScreen().token();
+
+        return line()
                 .append(Component.text(INDENT))
                 .append(Component.text(entry.displayName(), TEXT).hoverEvent(HoverEvent.showText(hover)))
                 .append(entry.versionNumber() == null ? Component.empty()
                         : Component.text("  " + entry.versionNumber(), MUTED))
-                .append(Component.text("  " + ago(entry.removedAt()), MUTED));
-
-        if (!actions) {
-            return row.build();
-        }
-
-        return row.append(Component.space())
-                .append(button("Restore", restoreCommand(entry, new Screen.TrashScreen().token()), BRAND,
+                .append(Component.text("  " + ago(entry.removedAt()), MUTED))
+                .append(Component.space())
+                .append(button("Restore", restoreCommand(entry, here, server), BRAND,
                         "Put " + entry.displayName() + " back"))
                 .append(Component.space())
-                .append(icon("×", DANGER, from("/catalog trash delete " + entry.storedAs(),
-                                new Screen.TrashScreen().token()),
+                .append(icon("×", DANGER, from(on("/catalog trash delete " + entry.storedAs(), server), here),
                         "Delete " + entry.displayName() + " permanently"))
                 .build();
     }
 
-    public static String restoreCommand(TrashEntry entry, String here) {
-        return from("/catalog trash restore " + entry.storedAs(), here);
+    /**
+     * @param server the server the trash belongs to, or null for this one
+     */
+    public static String restoreCommand(TrashEntry entry, String here, String server) {
+        return from(on("/catalog trash restore " + entry.storedAs(), server), here);
     }
 
     public static List<Component> confirmEmpty(int count) {

@@ -57,4 +57,12 @@ class SuggestionsTest {
         assertEquals(List.of("LuckPerms"), Suggestions.matching("LuckPerms", PLUGINS));
     }
 
+    @Test
+    @DisplayName("the argument being written starts after the last space outside quotes")
+    void lastArgument() {
+        assertEquals("", Suggestions.lastArgument("catalog info "));
+        assertEquals("Lu", Suggestions.lastArgument("catalog on survival info Lu"));
+        assertEquals("\"Simple Voice C", Suggestions.lastArgument("catalog info \"Simple Voice C"));
+    }
+
 }

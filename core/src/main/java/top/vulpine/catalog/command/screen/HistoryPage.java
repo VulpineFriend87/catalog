@@ -38,9 +38,9 @@ public final class HistoryPage {
      * @param entries what to show sorted newest first
      * @param page    the page number starting at one
      * @param filter  what the header says the list was narrowed to, or null when it was not
-     * @param command the command the pager adds {@code --page} to, without {@code --server}
-     * @param server    the server the log belongs to, or null for this one
-     * @param networked whether other servers can be shown
+     * @param command the command the pager adds {@code --page} to, as it runs on this server
+     * @param server  the server the log belongs to, or null for this one
+     * @param networked whether this server is on a network
      */
     public static List<Component> history(List<HistoryEntry> entries, int page, String filter,
                                           String command, String server, boolean networked) {
@@ -86,7 +86,7 @@ public final class HistoryPage {
         row.add(button("Plugins", on("/catalog list", server), MUTED, "Back to the plugin list"));
 
         if (networked) {
-            row.add(switchServer("history", server));
+            row.add(networkButton());
         }
 
         out.add(pager.footer(row, "Newer", "Older", shown -> on(command + " --page " + shown, server)));

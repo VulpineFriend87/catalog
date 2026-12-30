@@ -23,9 +23,13 @@ dependencies {
     implementation(libs.lamp.bukkit)
 
     compileOnly(libs.paper)
+    compileOnly(libs.paper.mojangapi)
+    compileOnly(libs.brigadier)
 
     testImplementation(libs.junit)
     testImplementation(libs.paper)
+    testImplementation(libs.paper.mojangapi)
+    testImplementation(libs.brigadier)
     testRuntimeOnly(libs.junit.launcher)
 }
 

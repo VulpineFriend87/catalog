@@ -1,59 +1,30 @@
 package top.vulpine.catalog.network.model;
 
-import top.vulpine.catalog.update.model.ServerPlatform;
-
-import java.util.List;
+import top.vulpine.catalog.json.Json;
+import top.vulpine.catalog.server.ServerState;
 
 /**
  * A server on the network as this one sees it.
  *
  * @param online    whether it holds its name right now
  * @param inventory what it published last
+ * @param state     what it held then, or null when this Catalog cannot read it
  */
-public record Peer(String name, boolean online, Inventory inventory) {
+public record Peer(String name, boolean online, Inventory inventory, ServerState state) {
 
     /**
-     * Whether any of its plugins has an update on offer.
+     * @param json the server's inventory as it was published
      */
-    public boolean hasUpdates() {
-
-        for (Inventory.Plugin plugin : inventory.plugins()) {
-            if (plugin.update() != null) {
-                return true;
-            }
-        }
-
-        return false;
+    public static Peer of(String name, boolean online, String json) {
+        Inventory inventory = Json.compact().fromJson(json, Inventory.class);
+        return new Peer(name, online, inventory, inventory.state());
     }
 
     /**
-     * @return the platform it runs, or null when this Catalog does not know it
+     * @return how many of its plugins have an update on offer
      */
-    public ServerPlatform platform() {
-
-        for (ServerPlatform platform : ServerPlatform.values()) {
-            if (platform.id().equals(inventory.platform())) {
-                return platform;
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * Whether something published for these loaders and Minecraft versions runs here.
-     *
-     * @param gameVersions the Minecraft versions it declares. A proxy accepts any.
-     */
-    public boolean runs(List<String> loaders, List<String> gameVersions) {
-
-        ServerPlatform platform = platform();
-
-        if (platform == null || loaders == null || loaders.stream().noneMatch(platform.loaders()::contains)) {
-            return false;
-        }
-
-        return platform.isProxy() || gameVersions == null || gameVersions.contains(inventory.serverVersion());
+    public int updates() {
+        return state == null ? 0 : state.updates().size();
     }
 
 }

@@ -1,0 +1,131 @@
+{
+  "server": "survival",
+  "platform": "paper",
+  "server_version": "1.21.4",
+  "catalog": "1.0.0",
+  "protocol": 1,
+  "published_at": "2026-12-30T10:00:00Z",
+  "state": {
+    "target": {"platform": "PAPER", "game_version": "1.21.4", "java_version": 21},
+    "own_file_name": "Catalog-1.0.0.jar",
+    "plugins": [
+      {
+        "project_id": "Vebnzrzj",
+        "slug": "luckperms",
+        "name": "LuckPerms",
+        "version_id": "aBc12XyZ",
+        "version_number": "v5.4.150-bukkit",
+        "date_published": "2026-01-02T03:04:05Z",
+        "previous_version_id": "zYx98CbA",
+        "previous_version_number": "v5.4.140-bukkit",
+        "previous_published": "2025-11-02T03:04:05Z",
+        "file_name": "LuckPerms-Bukkit-5.4.150.jar",
+        "pending_restart": true,
+        "staged_as": "LuckPerms-Bukkit-5.4.150.jar",
+        "staged_version_id": "qWe45RtY",
+        "staged_version_number": "v5.5.0-bukkit",
+        "staged_published": "2026-03-02T03:04:05Z",
+        "staged_by": "Vulpine",
+        "pending_load": false,
+        "sha512": "aa11",
+        "channel": "release",
+        "auto_update": true,
+        "soak_minutes": 120,
+        "pinned_version_id": "aBc12XyZ",
+        "extra_files": {},
+        "installed_by": "Vulpine",
+        "installed_at": "2026-01-03T03:04:05Z",
+        "explicit": true
+      }
+    ],
+    "updates": {
+      "Vebnzrzj": {
+        "plugin": {"project_id": "Vebnzrzj", "name": "LuckPerms", "version_number": "v5.4.150-bukkit"},
+        "version": {
+          "id": "qWe45RtY",
+          "project_id": "Vebnzrzj",
+          "name": "LuckPerms 5.5.0",
+          "version_number": "v5.5.0-bukkit",
+          "version_type": "release",
+          "date_published": "2026-03-02T03:04:05Z",
+          "loaders": ["paper", "spigot"],
+          "game_versions": ["1.21.4"],
+          "files": [
+            {
+              "hashes": {"sha1": "bb22", "sha512": "cc33"},
+              "url": "https://cdn.modrinth.com/data/Vebnzrzj/LuckPerms.jar",
+              "filename": "LuckPerms.jar",
+              "primary": true,
+              "size": 1024
+            }
+          ],
+          "dependencies": [{"project_id": "P7dR8mSH", "dependency_type": "optional"}]
+        },
+        "declares_platform": true
+      }
+    },
+    "checked_at": "2026-12-30T09:55:00Z",
+    "unreachable": "timed out",
+    "failures": [
+      {
+        "plugin": {"project_id": "Vebnzrzj", "name": "LuckPerms", "version_number": "v5.4.150-bukkit"},
+        "updated": true,
+        "reason": "Unsupported API version",
+        "previous_removed": true
+      }
+    ],
+    "untracked": [
+      {
+        "file_name": "WorldEdit.jar",
+        "size": 2048,
+        "last_modified": 1767000000000,
+        "sha512": "dd44",
+        "info": {
+          "plugin_name": "WorldEdit",
+          "plugin_version": "7.3.0",
+          "main_class": "com.sk89q.worldedit.bukkit.WorldEditPlugin",
+          "api_version": "1.13",
+          "kind": "BUKKIT",
+          "bytecode_major": 65
+        },
+        "project_id": "1u6JkXh5"
+      }
+    ],
+    "history": [
+      {
+        "at": "2026-12-29T10:00:00Z",
+        "event": "UPDATE_STAGED",
+        "project_id": "Vebnzrzj",
+        "name": "LuckPerms",
+        "slug": "luckperms",
+        "by": "Vulpine",
+        "from": "v5.4.150-bukkit",
+        "to": "v5.5.0-bukkit",
+        "channel": "release",
+        "value": "30",
+        "count": 2,
+        "names": ["LuckPerms", "WorldEdit"]
+      }
+    ],
+    "trash": [
+      {
+        "file_name": "Vault.jar",
+        "stored_as": "1767000000000-Vault.jar",
+        "project_id": "xYz00000",
+        "slug": "vault",
+        "name": "Vault",
+        "version_id": "vAu1tVer",
+        "version_number": "1.7.3",
+        "date_published": "2020-01-02T03:04:05Z",
+        "sha512": "ee55",
+        "channel": "beta",
+        "removed_by": "Vulpine",
+        "removed_at": "2026-12-28T10:00:00Z",
+        "plugin": {"project_id": "xYz00000", "name": "Vault", "version_number": "1.7.3"}
+      }
+    ],
+    "default_channel": "release",
+    "default_soak_minutes": 60,
+    "trash_retention_days": 30
+  }
+}

@@ -11,15 +11,15 @@ import revxrsal.commands.annotation.Switch;
 import revxrsal.commands.orphan.OrphanCommand;
 import top.vulpine.catalog.Catalog;
 import top.vulpine.catalog.Errors;
+import top.vulpine.catalog.command.argument.Caller;
 import top.vulpine.catalog.command.argument.Suggestions;
 import top.vulpine.catalog.command.navigation.ClickContext;
 import top.vulpine.catalog.command.navigation.Press;
 import top.vulpine.catalog.command.permission.RequiresPermission;
 import top.vulpine.catalog.command.screen.Outcomes;
 import top.vulpine.catalog.command.screen.VersionsPage;
-import top.vulpine.catalog.command.service.Chat;
 import top.vulpine.catalog.command.service.Confirmations;
-import top.vulpine.catalog.command.service.Lookup;
+import top.vulpine.catalog.command.service.Scopes;
 import top.vulpine.catalog.modrinth.Projects;
 import top.vulpine.catalog.modrinth.model.ModrinthProject;
 import top.vulpine.catalog.modrinth.model.ModrinthVersion;
@@ -41,47 +41,42 @@ public final class VersionsCommand implements OrphanCommand {
 
     private final Catalog catalog;
 
-    private final ServerState server;
-
-    private final Projects projects;
-
     private final ClickContext context;
-
-    private final Chat chat;
 
     private final Confirmations confirmations;
 
-    private final Lookup lookup;
+    private final Scopes scopes;
 
-    public VersionsCommand(Catalog catalog, ServerState server, Projects projects, ClickContext context,
-                           Chat chat, Confirmations confirmations, Lookup lookup) {
+    public VersionsCommand(Catalog catalog, ClickContext context, Confirmations confirmations,
+                           Scopes scopes) {
         this.catalog = catalog;
-        this.server = server;
-        this.projects = projects;
         this.context = context;
-        this.chat = chat;
         this.confirmations = confirmations;
-        this.lookup = lookup;
+        this.scopes = scopes;
     }
 
-    @Subcommand("versions")
+    @Subcommand({"versions", "on <server> versions"})
     @Description("The newest release, beta and alpha for this server")
     @RequiresPermission("command.info")
-    public void versions(Viewer viewer,
+    public void versions(Caller caller,
                          @Named("plugin") @Single @SuggestWith(Suggestions.Tracked.class) String query,
                          @Switch("all") boolean all,
                          @Switch("incompatible") boolean incompatible,
                          @Flag("page") @Default("1") int page) {
 
+        Viewer viewer = caller.viewer();
         String data = context.take(viewer);
 
         confirmations.abandon(viewer);
 
-        chat.runAsync(viewer, () -> {
+        scopes.run(caller, scope -> {
+
+            ServerState server = scope.state();
+            Projects projects = scope.projects();
 
             try {
 
-                TrackedPlugin tracked = lookup.resolve(query);
+                TrackedPlugin tracked = scope.lookup().resolve(query);
                 ModrinthProject project = projects.project(tracked != null
                         ? tracked.projectId() : query);
 
@@ -97,15 +92,15 @@ public final class VersionsCommand implements OrphanCommand {
                         : projects.compatibleVersions(project.id());
 
                 if (all) {
-                    send(viewer, VersionsPage.allVersions(project, builds, installed, untracked,
+                    scope.screens().show(viewer, VersionsPage.allVersions(project, builds, installed, untracked,
                             server.target().gameVersion(), catalog.gameVersions(), incompatible, page,
-                            Press.screenOf(data)));
+                            Press.screenOf(data), scope.server()));
                     return;
                 }
 
-                send(viewer, VersionsPage.versions(project, server.target().gameVersion(), catalog.gameVersions(),
-                        newestOfEachChannel(builds), installed, untracked, incompatible,
-                        Press.screenOf(data)));
+                scope.screens().show(viewer, VersionsPage.versions(project, server.target().gameVersion(),
+                        catalog.gameVersions(), newestOfEachChannel(builds), installed, untracked, incompatible,
+                        Press.screenOf(data), scope.server()));
 
             } catch (Exception e) {
                 send(viewer, Outcomes.unreachable(Errors.rootMessage(e)));

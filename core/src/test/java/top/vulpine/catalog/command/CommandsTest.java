@@ -4,12 +4,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import revxrsal.commands.Lamp;
 import revxrsal.commands.command.CommandActor;
-import revxrsal.commands.process.SenderResolver;
 import top.vulpine.catalog.Catalog;
+import top.vulpine.catalog.command.argument.Callers;
 import top.vulpine.catalog.command.navigation.ClickCommand;
 import top.vulpine.catalog.config.Config;
 import top.vulpine.catalog.platform.FakePlatform;
-import top.vulpine.catalog.platform.Viewer;
 
 import java.nio.file.Path;
 
@@ -26,24 +25,9 @@ class CommandsTest {
     @DisplayName("every command has a shape Lamp will accept")
     void registers() {
 
-        // Stands in for the platform.
-        SenderResolver<CommandActor> sender = new SenderResolver<>() {
-
-            @Override
-            public boolean isSenderType(revxrsal.commands.command.CommandParameter parameter) {
-                return Viewer.class.isAssignableFrom(parameter.type());
-            }
-
-            @Override
-            public Object getSender(Class<?> type, CommandActor actor,
-                                    revxrsal.commands.command.ExecutableCommand<CommandActor> command) {
-                throw new UnsupportedOperationException("nothing is executed here");
-            }
-        };
-
         Lamp<CommandActor> lamp = Lamp.<CommandActor>builder()
                 .permissionFactory((annotations, l) -> actor -> true)
-                .senderResolver(sender)
+                .accept(new Callers<>(actor -> null))
                 .build();
 
         // Never started: registration only reflects over the classes.

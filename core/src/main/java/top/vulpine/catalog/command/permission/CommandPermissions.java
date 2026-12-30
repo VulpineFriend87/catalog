@@ -24,15 +24,22 @@ public final class CommandPermissions {
     /** Held by anyone with at least one {@code catalog.command.*} node. */
     public static final String ANY = "command";
 
+    /** The start of a path that names a server. */
+    private static final String ON = "on <server>";
+
     /** The names the command answers to. */
     private final Set<String> roots;
 
     /** Node by subcommand path. The empty path is the command on its own. */
     private final Map<String, String> nodes;
 
-    private CommandPermissions(Set<String> roots, Map<String, String> nodes) {
+    /** The subcommand paths that also exist after {@link #ON}. */
+    private final Set<String> anyServer;
+
+    private CommandPermissions(Set<String> roots, Map<String, String> nodes, Set<String> anyServer) {
         this.roots = Set.copyOf(roots);
         this.nodes = Map.copyOf(nodes);
+        this.anyServer = Set.copyOf(anyServer);
     }
 
     /**
@@ -49,6 +56,7 @@ public final class CommandPermissions {
         }
 
         Map<String, String> nodes = new HashMap<>();
+        Set<String> anyServer = new HashSet<>();
 
         for (Class<?> type : commands) {
             for (Method method : type.getDeclaredMethods()) {
@@ -67,12 +75,16 @@ public final class CommandPermissions {
                 }
 
                 for (String path : subcommand.value()) {
-                    nodes.put(path.toLowerCase(Locale.ROOT), permission.value());
+                    if (path.startsWith(ON + " ")) {
+                        anyServer.add(path.substring(ON.length() + 1));
+                    } else {
+                        nodes.put(path.equals(ON) ? "on" : path, permission.value());
+                    }
                 }
             }
         }
 
-        return new CommandPermissions(names, nodes);
+        return new CommandPermissions(names, nodes, anyServer);
     }
 
     /**
@@ -80,33 +92,61 @@ public final class CommandPermissions {
      * @return the node below {@code catalog} it needs, or null when it is not a Catalog command
      */
     public String nodeFor(String command) {
+        String path = path(words(command));
+        return path == null ? null : nodes.get(path);
+    }
 
-        String[] words = ClickContext.strip(command).trim().replaceFirst("^/", "")
-                .toLowerCase(Locale.ROOT).split("\\s+");
-
-        if (!roots.contains(words[0])) {
-            return null;
-        }
-
-        // The longest subcommand the line starts with.
-        for (int end = words.length; end >= 1; end--) {
-
-            String node = nodes.get(String.join(" ", Arrays.copyOfRange(words, 1, end)));
-
-            if (node != null) {
-                return node;
-            }
-        }
-
-        return null;
+    /**
+     * @return whether {@code /catalog on} can run the command on another server
+     */
+    public boolean runsOnAnyServer(String command) {
+        String path = path(words(command));
+        return path != null && anyServer.contains(path);
     }
 
     /**
      * @return whether the viewer may run the command
      */
     public boolean allows(Viewer viewer, String command) {
+
+        String[] words = words(command);
+
+        // The command inside /catalog on <server>.
+        if (words.length > 3 && words[1].equals("on")) {
+            String inner = words[0] + " " + String.join(" ", Arrays.copyOfRange(words, 3, words.length));
+            return runsOnAnyServer(inner) && allows(viewer, inner);
+        }
+
         String node = nodeFor(command);
         return node == null || viewer.has(node);
+    }
+
+    private static String[] words(String command) {
+        return ClickContext.strip(command).trim().replaceFirst("^/", "").toLowerCase(Locale.ROOT)
+                .split("\\s+");
+    }
+
+    /**
+     * The longest subcommand a line starts with.
+     *
+     * @return its path, or null when it is not a Catalog command
+     */
+    private String path(String[] words) {
+
+        if (!roots.contains(words[0])) {
+            return null;
+        }
+
+        for (int end = words.length; end >= 1; end--) {
+
+            String path = String.join(" ", Arrays.copyOfRange(words, 1, end));
+
+            if (nodes.containsKey(path)) {
+                return path;
+            }
+        }
+
+        return null;
     }
 
     /**

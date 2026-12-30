@@ -61,7 +61,7 @@ public final class RemovePage {
                 .append(button("Remove anyway", confirming("/catalog uninstall " + key, asked),
                         DANGER, "Remove " + plugin.displayName()))
                 .append(Component.space())
-                .append(button("Cancel", backTo(from, "/catalog info " + key), MUTED, "Keep it"))
+                .append(button("Cancel", backTo(from, "/catalog info " + key, null), MUTED, "Keep it"))
                 .build());
 
         return out;

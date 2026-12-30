@@ -61,42 +61,14 @@ public final class NetworkPage {
         return out;
     }
 
-    /**
-     * The servers to open a screen on.
-     *
-     * @param self   this server's name
-     * @param shown  the server the screen shows now
-     * @param screen the screen to reopen: list, history or trash
-     */
-    public static List<Component> pick(List<Peer> peers, String self, String shown, String screen) {
-
-        List<Component> out = new ArrayList<>();
-
-        out.add(line()
-                .append(title("Switch server", BRAND))
-                .build());
-
-        out.add(Component.empty());
-
-        for (Peer peer : peers) {
-            out.add(pickRow(peer, self, shown, screen));
-        }
-
-        out.add(Component.empty());
-        out.add(buttons(List.of(button("Back", open(screen, shown, self), MUTED, "Back to " + shown))));
-
-        return out;
-    }
-
     private static Component auditRow(Peer peer, boolean self, String catalog) {
 
         Inventory inventory = peer.inventory();
-        long updates = updates(peer);
+        int updates = peer.updates();
 
         TextComponent.Builder row = line()
                 .append(Component.text(INDENT))
-                .append(Component.text(peer.name(), self ? BRAND : TEXT)
-                        .hoverEvent(HoverEvent.showText(details(peer))))
+                .append(name(peer, self))
                 .append(peer.online()
                         ? Component.text("  online", DONE)
                         : Component.text("  offline " + ago(inventory.publishedAt()), MUTED))
@@ -108,47 +80,29 @@ public final class NetworkPage {
 
         if (inventory.catalog() != null && !inventory.catalog().equals(catalog)) {
             row.append(Component.text("  Catalog " + inventory.catalog(), PENDING)
-                    .hoverEvent(HoverEvent.showText(
-                            Component.text("This server runs Catalog " + catalog, TEXT))));
-        }
-
-        return row.build();
-    }
-
-    private static Component pickRow(Peer peer, String self, String shown, String screen) {
-
-        long updates = updates(peer);
-        TextComponent.Builder row = line().append(Component.text(INDENT));
-
-        if (peer.name().equals(shown)) {
-            row.append(Component.text(peer.name(), BRAND));
-        } else if (!peer.online()) {
-            row.append(Component.text(peer.name() + "  offline " + ago(peer.inventory().publishedAt()),
-                    MUTED));
-            return row.build();
-        } else {
-            String command = open(screen, peer.name(), self);
-            row.append(Permitted.link(Component.text(peer.name(), TEXT), command,
-                    details(peer).append(Component.newline()).append(Component.newline())
-                            .append(explain("Show " + peer.name(), command)), null));
-        }
-
-        if (peer.name().equals(self)) {
-            row.append(Component.text("  this server", MUTED));
-        }
-
-        if (updates > 0) {
-            row.append(Component.text("  ↑ " + updates + (updates == 1 ? " update" : " updates"), BRAND));
+                    .hoverEvent(HoverEvent.showText(Component.text("This server runs Catalog " + catalog
+                            + (peer.state() == null ? ", not compatible with it" : ""), TEXT))));
         }
 
         return row.build();
     }
 
     /**
-     * The command that opens a screen on a server. This server takes no {@code --server}.
+     * A server's name. A click opens the server when its state can be read.
      */
-    private static String open(String screen, String server, String self) {
-        return on("/catalog " + screen, server.equals(self) ? null : server);
+    private static Component name(Peer peer, boolean self) {
+
+        Component name = Component.text(peer.name(), self ? BRAND : TEXT);
+        Component details = details(peer);
+
+        if (peer.state() == null) {
+            return name.hoverEvent(HoverEvent.showText(details));
+        }
+
+        String command = on("/catalog list", self ? null : peer.name());
+
+        return Permitted.link(name, command, details.append(Component.newline()).append(Component.newline())
+                .append(explain("Show " + peer.name(), command)), details);
     }
 
     /**
@@ -164,17 +118,13 @@ public final class NetworkPage {
                 .append(Component.newline())
                 .append(Component.text("Catalog " + inventory.catalog(), MUTED))
                 .append(Component.newline())
-                .append(Component.text(inventory.plugins().size() + " plugins, published "
-                        + ago(inventory.publishedAt()), MUTED));
+                .append(Component.text((peer.state() == null ? "" : peer.state().plugins().size() + " plugins, ")
+                        + "published " + ago(inventory.publishedAt()), MUTED));
     }
 
     private static String platform(Inventory inventory) {
         return inventory.platform()
                 + (inventory.serverVersion() == null ? "" : " " + inventory.serverVersion());
-    }
-
-    private static long updates(Peer peer) {
-        return peer.inventory().plugins().stream().filter(plugin -> plugin.update() != null).count();
     }
 
 }

@@ -112,7 +112,7 @@ public final class Outcomes {
                         MUTED));
 
         if (entry != null) {
-            out.append(Component.space()).append(button("Undo", TrashPage.restoreCommand(entry, from), BRAND,
+            out.append(Component.space()).append(button("Undo", TrashPage.restoreCommand(entry, from, null), BRAND,
                     "Put " + name + " back"));
         }
 
@@ -206,10 +206,17 @@ public final class Outcomes {
         return Component.text("The network is off", MUTED);
     }
 
-    public static Component unknownScreen(String name) {
+    public static Component networkUnreachable(String reason) {
+        return Component.text("Could not reach Redis: " + reason, DANGER);
+    }
+
+    /**
+     * @param catalog the Catalog version the server runs
+     */
+    public static Component unreadableServer(String name, String catalog) {
         return line()
                 .append(Component.text(name, TEXT))
-                .append(Component.text(" cannot be opened on another server", MUTED))
+                .append(Component.text(" runs Catalog " + catalog + ", not compatible with this one", MUTED))
                 .build();
     }
 

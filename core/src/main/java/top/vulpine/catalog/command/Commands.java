@@ -11,6 +11,7 @@ import top.vulpine.catalog.command.service.Confirmations;
 import top.vulpine.catalog.command.service.Installs;
 import top.vulpine.catalog.command.service.Lookup;
 import top.vulpine.catalog.command.service.Redraw;
+import top.vulpine.catalog.command.service.Scopes;
 import top.vulpine.catalog.command.service.Screens;
 import top.vulpine.catalog.modrinth.ModrinthClient;
 import top.vulpine.catalog.modrinth.Projects;
@@ -56,24 +57,25 @@ public final class Commands {
         Projects projects = catalog.getProjects();
         ModrinthClient modrinth = catalog.getModrinth();
         Dependents dependents = new Dependents(hashes -> modrinth.identify(hashes).join());
-        Lookup lookup = new Lookup(server, projects, modrinth);
-        Screens screens = new Screens(catalog, server, projects, chat, confirmations, lookup);
+        Scopes scopes = new Scopes(catalog, chat, confirmations);
+        Lookup lookup = scopes.here().lookup();
+        Screens screens = scopes.here().screens();
         Redraw redraw = new Redraw(chat, lookup, screens, this::installs);
 
         this.installs = new Installs(server, projects, chat, confirmations, lookup, screens, redraw);
 
         this.commands = List.of(
                 new CatalogCommand(catalog),
-                new ListCommand(context, chat, screens),
-                new InfoCommand(chat, screens),
-                new VersionsCommand(catalog, server, projects, context, chat, confirmations, lookup),
+                new ListCommand(context, scopes),
+                new InfoCommand(scopes),
+                new VersionsCommand(catalog, context, confirmations, scopes),
                 new InstallCommand(context, chat, installs),
                 new UpdateCommand(server, context, chat, lookup, installs, redraw),
                 new RemoveCommand(server, dependents, context, chat, confirmations, lookup, redraw),
-                new TrashCommand(server, context, chat, confirmations, lookup, screens, redraw),
-                new SettingsCommand(server, context, lookup, screens, redraw),
-                new HistoryCommand(catalog, server, context, chat, screens),
-                new SearchCommand(screens),
+                new TrashCommand(server, context, chat, confirmations, lookup, scopes, redraw),
+                new SettingsCommand(server, context, lookup, scopes, redraw),
+                new HistoryCommand(context, scopes),
+                new SearchCommand(scopes),
                 new NetworkCommand(context, chat, screens));
     }
 

@@ -1,5 +1,6 @@
 package top.vulpine.catalog;
 
+import lombok.AccessLevel;
 import lombok.Getter;
 import top.vulpine.catalog.config.Config;
 import top.vulpine.catalog.history.History;
@@ -9,7 +10,6 @@ import top.vulpine.catalog.json.Json;
 import top.vulpine.catalog.modrinth.GameVersions;
 import top.vulpine.catalog.modrinth.ModrinthClient;
 import top.vulpine.catalog.modrinth.Projects;
-import top.vulpine.catalog.modrinth.model.SearchResults;
 import top.vulpine.catalog.network.Network;
 import top.vulpine.catalog.network.Presence;
 import top.vulpine.catalog.network.RedisNetwork;
@@ -42,11 +42,8 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.TreeSet;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -59,6 +56,12 @@ public final class Catalog {
 
     /** How long changes are gathered before the inventory goes out. */
     private static final Duration SETTLE = Duration.ofSeconds(1);
+
+    /** How long tab completion uses the servers it last read. */
+    private static final Duration FRESH = Duration.ofSeconds(10);
+
+    /** Stands for every server in {@code /catalog on}. */
+    private static final String EVERY_SERVER = "all";
 
     /** The shortest secret the network accepts. */
     private static final int SECRET_LENGTH = 16;
@@ -101,11 +104,13 @@ public final class Catalog {
     /** This server's name on the network, or null while the network is off. */
     private volatile String serverName;
 
-    /** The names on the network as of the last publish. Read by tab completion. */
-    private volatile List<String> knownServers = List.of();
+    /** The servers as last read from the network. The names {@code /catalog on} takes. */
+    @Getter(AccessLevel.NONE)
+    private volatile List<Peer> known = List.of();
 
-    /** The slugs installed anywhere on the network as of the last publish. Read by tab completion. */
-    private volatile List<String> knownPlugins = List.of();
+    /** When {@link #known} was last asked for. */
+    @Getter(AccessLevel.NONE)
+    private volatile Instant knownAt = Instant.EPOCH;
 
     /** Every Minecraft version Modrinth knows. Loaded on first use. */
     private volatile GameVersions gameVersions;
@@ -204,14 +209,22 @@ public final class Catalog {
             return;
         }
 
+        if (name.equals(EVERY_SERVER)) {
+            Logger.error(CatalogAction.NETWORK, "network.server_name cannot be " + EVERY_SERVER
+                    + ". The network is off.");
+            return;
+        }
+
         if (settings.secret.length() < SECRET_LENGTH) {
             Logger.error(CatalogAction.NETWORK, "network.secret must be at least " + SECRET_LENGTH
                     + " characters and the same on every server. The network is off.");
             return;
         }
 
+        Network connected;
+
         try {
-            network = new SignedNetwork(RedisNetwork.connect(settings.redis.address(),
+            connected = new SignedNetwork(RedisNetwork.connect(settings.redis.address(),
                     Duration.ofDays(Math.max(settings.offlineDays, 0))), settings.secret);
         } catch (RuntimeException e) {
             Logger.error(CatalogAction.NETWORK, "Could not connect to Redis: " + Errors.rootMessage(e)
@@ -219,30 +232,22 @@ public final class Catalog {
             return;
         }
 
-        serverName = name;
-        presence = new Presence(network, name, platform::later, platform::repeat, () -> publish(name));
-        presence.join();
+        join(connected, name);
     }
 
     /**
-     * Keeps the names tab completion offers.
-     *
-     * @param inventories every published inventory as JSON by server name
+     * Takes this server's name on a network.
      */
-    private void remember(Map<String, String> inventories) {
+    void join(Network connected, String name) {
 
-        Set<String> plugins = new TreeSet<>();
-
-        for (String json : inventories.values()) {
-            for (Inventory.Plugin plugin : Json.gson().fromJson(json, Inventory.class).plugins()) {
-                if (plugin.slug() != null) {
-                    plugins.add(plugin.slug());
-                }
-            }
-        }
-
-        knownServers = inventories.keySet().stream().sorted().toList();
-        knownPlugins = List.copyOf(plugins);
+        network = connected;
+        serverName = name;
+        presence = new Presence(network, name, platform::later, platform::repeat, () -> {
+            publish(name);
+            read(network);
+        });
+        presence.join();
+        read(network);
     }
 
     /**
@@ -255,24 +260,54 @@ public final class Catalog {
     public List<Peer> peers() {
 
         Network current = network;
+        return current == null ? List.of() : read(current).toCompletableFuture().join();
+    }
 
-        if (current == null) {
-            return List.of();
+    /**
+     * The servers as last read. Read again in the background after {@link #FRESH}.
+     */
+    public List<Peer> known() {
+
+        Network current = network;
+
+        if (current != null && knownAt.plus(FRESH).isBefore(Instant.now())) {
+            read(current);
         }
 
-        Map<String, String> inventories = current.inventories().toCompletableFuture().join();
-        Set<String> online = current.online().toCompletableFuture().join();
-        List<Peer> peers = new ArrayList<>();
+        return known;
+    }
 
-        for (Map.Entry<String, String> entry : inventories.entrySet()) {
-            peers.add(new Peer(entry.getKey(), online.contains(entry.getKey()),
-                    Json.gson().fromJson(entry.getValue(), Inventory.class)));
-        }
+    /**
+     * The names {@code /catalog on} takes.
+     */
+    public List<String> knownServers() {
+        return namesOf(known());
+    }
 
-        peers.sort(Comparator.comparing(Peer::name));
-        knownServers = peers.stream().map(Peer::name).toList();
+    private static List<String> namesOf(List<Peer> peers) {
+        return peers.stream().map(Peer::name).toList();
+    }
 
-        return peers;
+    private CompletionStage<List<Peer>> read(Network network) {
+
+        knownAt = Instant.now();
+
+        return network.inventories().thenCombine(network.online(), (inventories, online) -> {
+
+            List<Peer> peers = new ArrayList<>();
+
+            inventories.forEach((name, json) -> peers.add(Peer.of(name, online.contains(name), json)));
+            peers.sort(Comparator.comparing(Peer::name));
+
+            boolean changed = !namesOf(peers).equals(namesOf(known));
+            known = List.copyOf(peers);
+
+            if (changed) {
+                platform.serversChanged();
+            }
+
+            return peers;
+        });
     }
 
     /**
@@ -308,10 +343,7 @@ public final class Catalog {
                 .serverVersion(platform.serverVersion())
                 .catalog(platform.version())
                 .publishedAt(Instant.now())
-                .plugins(Inventory.plugins(local.plugins(), local.updates()))
-                .untracked(local.untracked().size())
-                .history(local.history())
-                .trash(local.trash())
+                .holding(local)
                 .build();
 
         network.publish(name, Json.compact().toJson(inventory)).whenComplete((done, error) -> {
@@ -320,8 +352,6 @@ public final class Catalog {
                         + Errors.rootMessage(error));
             }
         });
-
-        network.inventories().thenAccept(this::remember);
     }
 
     /**
@@ -447,35 +477,6 @@ public final class Catalog {
 
     private TrackingDefaults defaults() {
         return configuration.get().defaults();
-    }
-
-    /**
-     * Searches Modrinth for what runs on any server of the network.
-     *
-     * <p>Blocks, so it must be called off the main thread.</p>
-     */
-    public SearchResults search(String query, int limit, int offset, List<Peer> peers) {
-
-        Set<String> loaders = new LinkedHashSet<>();
-        Set<String> versions = new LinkedHashSet<>();
-        boolean proxy = false;
-
-        for (Peer peer : peers) {
-
-            if (peer.platform() == null) {
-                continue;
-            }
-
-            loaders.addAll(peer.platform().loaders());
-            proxy |= peer.platform().isProxy();
-
-            if (!peer.platform().isProxy() && peer.inventory().serverVersion() != null) {
-                versions.add(peer.inventory().serverVersion());
-            }
-        }
-
-        // A proxy runs plugins for any Minecraft version.
-        return projects.search(query, limit, offset, loaders, proxy ? List.of() : versions);
     }
 
     /**

@@ -18,6 +18,7 @@ import revxrsal.commands.velocity.actor.VelocityCommandActor;
 import top.vulpine.catalog.Catalog;
 import top.vulpine.catalog.CatalogAction;
 import top.vulpine.catalog.command.Commands;
+import top.vulpine.catalog.command.argument.Callers;
 import top.vulpine.catalog.command.navigation.ClickContext;
 import top.vulpine.catalog.command.service.JoinNews;
 import top.vulpine.catalog.config.Config;
@@ -71,12 +72,15 @@ public final class CatalogVelocity {
         CommandPermission<VelocityCommandActor> console = VelocityCommandActor::isConsole;
 
         Lamp<VelocityCommandActor> lamp = VelocityLamp.builder(this, server)
-                .senderResolver(VelocityViewer.RESOLVER)
+                .accept(new Callers<>(actor -> new VelocityViewer(actor.source())))
                 .permissionFactory((annotations, command) -> console)
                 .dependency(Catalog.class, catalog)
                 .build();
 
-        lamp.register(new Commands(catalog, new ClickContext()).registries().toArray());
+        ClickContext clicks = new ClickContext();
+
+        lamp.register(new Commands(catalog, clicks).registries().toArray());
+        clicks.dispatcher((actor, line) -> lamp.dispatch((VelocityCommandActor) actor, line));
         lamp.accept(VelocityVisitors.brigadier(server));
 
         server.getEventManager().register(this, new JoinNotifier(new JoinNews(catalog)));

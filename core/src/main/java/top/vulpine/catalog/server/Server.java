@@ -21,11 +21,6 @@ import java.util.List;
 public interface Server extends ServerState {
 
     /**
-     * Asks Modrinth what is out of date.
-     */
-    void refreshUpdates();
-
-    /**
      * Downloads a build of an installed plugin and applies it at the next restart.
      *
      * @param as how it is recorded: an update, a switch or a rollback

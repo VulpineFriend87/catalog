@@ -1,12 +1,15 @@
 package top.vulpine.catalog.command.permission;
 
+import net.kyori.adventure.text.Component;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import top.vulpine.catalog.command.Commands;
+import top.vulpine.catalog.platform.Viewer;
 
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -52,12 +55,44 @@ class CommandPermissionsTest {
     }
 
     @Test
+    @DisplayName("a command on another server needs its own node and has to run there")
+    void onAnotherServer() {
+
+        Viewer reader = new Viewer() {
+
+            @Override
+            public String name() {
+                return "reader";
+            }
+
+            @Override
+            public boolean isPlayer() {
+                return true;
+            }
+
+            @Override
+            public void send(Component line) {
+            }
+
+            @Override
+            public boolean has(String node) {
+                return !node.equals("command.trash");
+            }
+        };
+
+        assertTrue(PERMISSIONS.allows(reader, "/catalog on survival info luckperms"));
+        assertFalse(PERMISSIONS.allows(reader, "/catalog on survival trash"));
+        assertTrue(PERMISSIONS.allows(reader, "/catalog uninstall luckperms"));
+        assertFalse(PERMISSIONS.allows(reader, "/catalog on survival uninstall luckperms"));
+    }
+
+    @Test
     @DisplayName("every subcommand has a node")
     void everySubcommandCovered() {
 
         for (String sub : Set.of("list", "info", "search", "install", "versions", "reload",
                 "settings", "auto", "soak", "channel", "update", "history", "cancel", "uninstall",
-                "trash", "untrack", "track", "hold", "unhold", "network", "servers", "switch")) {
+                "trash", "untrack", "track", "hold", "unhold", "network", "servers")) {
             assertTrue(PERMISSIONS.nodeFor("/catalog " + sub) != null
                     && !PERMISSIONS.nodeFor("/catalog " + sub).equals(CommandPermissions.ANY), sub);
         }

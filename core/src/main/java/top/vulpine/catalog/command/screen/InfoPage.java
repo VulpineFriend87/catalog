@@ -36,22 +36,23 @@ public final class InfoPage {
      * @param installed     the plugin as tracked, or null when it is not installed
      * @param untracked     the project's jar when it is in the plugins folder but untracked
      * @param self          whether this is Catalog's own page
-     * @param loaders       the loaders this server can use
-     * @param servers       the button to the plugin's servers, or null while the network is off
+     * @param loaders       the loaders the server can use
+     * @param servers       the button to the plugin's servers, or null while there is no other server
+     * @param server        the server the page is about, or null for this one
      */
     public static List<Component> project(ModrinthProject project, String author, ModrinthVersion latest,
                                           ModrinthVersion installTarget, TrackedPlugin installed,
                                           InstalledJar untracked, boolean self,
                                           List<DependencyResolver.Requirement> requirements,
                                           List<DependencyResolver.Requirement> optionals,
-                                          List<String> loaders, GameVersions names, Component servers) {
+                                          List<String> loaders, GameVersions names, Component servers,
+                                          String server) {
 
         ModrinthVersion offered = latest != null ? latest : installTarget;
 
         List<Component> out = new ArrayList<>();
 
-        out.add(line()
-                .append(title(project.title(), BRAND))
+        out.add(head(project.title(), server)
                 .append(status(installed, untracked, UpdateChecker.offers(installed, latest)))
                 .hoverEvent(HoverEvent.showText(identity(project, installed, offered)))
                 .build());
@@ -79,11 +80,11 @@ public final class InfoPage {
         }
 
         if (!requirements.isEmpty()) {
-            out.add(field("Needs", requirements(requirements, PENDING, project.slug())));
+            out.add(field("Needs", requirements(requirements, PENDING, project.slug(), server)));
         }
 
         if (!optionals.isEmpty()) {
-            out.add(field("Optional", requirements(optionals, MUTED, project.slug())));
+            out.add(field("Optional", requirements(optionals, MUTED, project.slug(), server)));
         }
 
         out.add(Component.empty());
@@ -91,11 +92,11 @@ public final class InfoPage {
         Component actions;
 
         if (installed == null && untracked != null) {
-            actions = untrackedActions(project, untracked);
+            actions = untrackedActions(project, untracked, server);
         } else if (installed == null) {
-            actions = installActions(project, installTarget);
+            actions = installActions(project, installTarget, server);
         } else {
-            actions = installedActions(project, installed, latest, self);
+            actions = installedActions(project, installed, latest, self, server);
         }
 
         out.add(servers == null ? actions
@@ -235,9 +236,10 @@ public final class InfoPage {
      *
      * @param missing the colour of the ones not installed
      * @param key     the slug of the page they are listed on
+     * @param server  the server the page is about, or null for this one
      */
     private static Component requirements(List<DependencyResolver.Requirement> requirements,
-                                          TextColor missing, String key) {
+                                          TextColor missing, String key, String server) {
 
         String here = new Screen.InfoScreen(key).token();
 
@@ -257,7 +259,7 @@ public final class InfoPage {
                                 requirement.installed() ? MUTED : missing))));
             } else {
 
-                String command = from("/catalog info " + requirement.slug(), here);
+                String command = from(on("/catalog info " + requirement.slug(), server), here);
 
                 out.append(Permitted.link(Component.text(requirement.name(), missing), command,
                         Component.text("not installed", missing)
@@ -271,23 +273,25 @@ public final class InfoPage {
         return out.build();
     }
 
-    private static Component untrackedActions(ModrinthProject project, InstalledJar untracked) {
+    private static Component untrackedActions(ModrinthProject project, InstalledJar untracked,
+                                              String server) {
 
         String key = project.slug();
         String here = new Screen.InfoScreen(key).token();
 
         List<Component> row = new ArrayList<>();
 
-        row.add(button("Track", from("/catalog track " + quoted(untracked.fileName()), here),
+        row.add(button("Track", from(on("/catalog track " + quoted(untracked.fileName()), server), here),
                 BRAND, "Track " + project.title()));
 
-        row.add(button("Versions", from("/catalog versions " + key, here), MUTED,
+        row.add(button("Versions", from(on("/catalog versions " + key, server), here), MUTED,
                 "The newest release, beta and alpha for this server"));
 
         return buttons(row);
     }
 
-    private static Component installActions(ModrinthProject project, ModrinthVersion installTarget) {
+    private static Component installActions(ModrinthProject project, ModrinthVersion installTarget,
+                                            String server) {
 
         if (installTarget == null) {
             return line().append(Component.text(INDENT))
@@ -300,12 +304,12 @@ public final class InfoPage {
 
         List<Component> row = new ArrayList<>();
 
-        row.add(button("Install", from("/catalog install " + key, here), BRAND,
+        row.add(button("Install", from(on("/catalog install " + key, server), here), BRAND,
                 "Install " + installTarget.versionNumber()));
 
-        String versions = from("/catalog versions " + key, here);
+        String versions = from(on("/catalog versions " + key, server), here);
 
-        row.add(Permitted.unless("/catalog install " + key,
+        row.add(Permitted.unless(on("/catalog install " + key, server),
                 button("Versions", versions, MUTED,
                         "Choose a build: the newest release, beta and alpha for this server"),
                 button("Versions", versions, MUTED, "The newest release, beta and alpha for this server")));
@@ -314,7 +318,7 @@ public final class InfoPage {
     }
 
     private static Component installedActions(ModrinthProject project, TrackedPlugin installed,
-                                              ModrinthVersion latest, boolean self) {
+                                              ModrinthVersion latest, boolean self, String server) {
 
         String key = project.slug();
         String here = new Screen.InfoScreen(key).token();
@@ -322,27 +326,27 @@ public final class InfoPage {
         List<Component> row = new ArrayList<>();
 
         if (installed.pendingRestart()) {
-            row.add(button("Cancel update", from("/catalog cancel " + key, here), PENDING,
+            row.add(button("Cancel update", from(on("/catalog cancel " + key, server), here), PENDING,
                     "Leave " + installed.versionNumber() + " in place"));
         }
 
         if (UpdateChecker.offers(installed, latest) && !installed.pendingLoad()) {
-            row.add(button("Update", from("/catalog update " + key, here), BRAND,
+            row.add(button("Update", from(on("/catalog update " + key, server), here), BRAND,
                     "Download " + latest.versionNumber() + " for the next restart" + replaces(installed)));
         }
 
-        String versions = from("/catalog versions " + key, here);
+        String versions = from(on("/catalog versions " + key, server), here);
 
-        row.add(Permitted.unless("/catalog install " + key,
+        row.add(Permitted.unless(on("/catalog install " + key, server),
                 button("Switch", versions, MUTED, "Choose a different version"),
                 button("Versions", versions, MUTED, "The newest release, beta and alpha for this server")));
 
-        row.add(button("Settings", from("/catalog settings " + key, here), MUTED,
+        row.add(button("Settings", from(on("/catalog settings " + key, server), here), MUTED,
                 "Open the settings page"));
 
         row.add(self
                 ? Component.empty()
-                : button("Remove", from("/catalog uninstall " + key, here), DANGER,
+                : button("Remove", from(on("/catalog uninstall " + key, server), here), DANGER,
                         "Move to the trash"));
 
         return buttons(row);

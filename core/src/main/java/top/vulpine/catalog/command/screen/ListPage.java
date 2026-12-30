@@ -7,15 +7,14 @@ import top.vulpine.catalog.command.argument.ListFilter;
 import top.vulpine.catalog.command.navigation.Screen;
 import top.vulpine.catalog.command.permission.Permitted;
 import top.vulpine.catalog.jar.model.InstalledJar;
-import top.vulpine.catalog.network.model.Inventory;
-import top.vulpine.catalog.network.model.Peer;
+import top.vulpine.catalog.server.ServerState;
 import top.vulpine.catalog.tracking.EnableCheck;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
 import top.vulpine.catalog.update.model.UpdateCandidate;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -35,15 +34,19 @@ public final class ListPage {
     }
 
     /**
-     * @param checkedAt   when Modrinth last answered, or null if it never has
-     * @param unreachable why the last check could not reach it, or null when it did
-     * @param networked   whether other servers can be shown
+     * @param server    the server's name, or null for this one
+     * @param networked whether this server is on a network
      */
-    public static List<Component> list(List<TrackedPlugin> plugins, Map<String, UpdateCandidate> updates,
-                                       Map<String, EnableCheck.Failure> notEnabled,
-                                       String self, List<InstalledJar> untracked,
-                                       Set<ListFilter> filters, Instant checkedAt,
-                                       String unreachable, boolean networked) {
+    public static List<Component> list(ServerState state, Set<ListFilter> filters, String server,
+                                       boolean networked) {
+
+        List<TrackedPlugin> plugins = state.plugins();
+        Map<String, UpdateCandidate> updates = state.updates();
+        Map<String, EnableCheck.Failure> notEnabled = new HashMap<>();
+
+        for (EnableCheck.Failure failure : state.failures()) {
+            notEnabled.put(failure.plugin().projectId(), failure);
+        }
 
         String screen = new Screen.ListScreen(filters).token();
         List<TrackedPlugin> ordered = new ArrayList<>();
@@ -54,7 +57,7 @@ public final class ListPage {
             }
         }
 
-        List<InstalledJar> jars = ListFilter.keepsUntracked(filters) ? untracked : List.of();
+        List<InstalledJar> jars = ListFilter.keepsUntracked(filters) ? state.untracked() : List.of();
 
         // Plugins waiting for a decision come first.
         ordered.sort(Comparator
@@ -63,7 +66,7 @@ public final class ListPage {
 
         List<Component> out = new ArrayList<>();
 
-        out.add(header(null, plugins.size(), updates.size()));
+        out.add(header(server, plugins.size(), updates.size()));
 
         if (!filters.isEmpty()) {
 
@@ -73,18 +76,18 @@ public final class ListPage {
                 shown.add(filter.label());
             }
 
-            out.add(filtersLine(shown.toString(), from("/catalog list", screen)));
+            out.add(filtersLine(shown.toString(), from(on("/catalog list", server), screen)));
         }
 
-        if (unreachable != null) {
+        if (state.unreachable() != null) {
 
             Component reason = Component.text("Could not reach Modrinth", TEXT)
                     .append(Component.newline())
-                    .append(Component.text(unreachable, MUTED));
+                    .append(Component.text(state.unreachable(), MUTED));
 
             out.add(Component.empty());
-            out.add(Component.text(INDENT + "(" + (checkedAt == null ? "never checked"
-                            : "last checked " + ago(checkedAt)) + ")", DANGER)
+            out.add(Component.text(INDENT + "(" + (state.checkedAt() == null ? "never checked"
+                            : "last checked " + ago(state.checkedAt())) + ")", DANGER)
                     .hoverEvent(HoverEvent.showText(reason)));
         }
 
@@ -92,12 +95,11 @@ public final class ListPage {
 
         for (TrackedPlugin plugin : ordered) {
             out.add(row(plugin, updates.get(plugin.projectId()), notEnabled.get(plugin.projectId()),
-                    plugin.fileName().equals(self),
-                    screen));
+                    state.isSelf(plugin), server, screen));
         }
 
         for (InstalledJar jar : jars) {
-            out.add(untrackedRow(jar, screen));
+            out.add(untrackedRow(jar, server, screen));
         }
 
         if (ordered.isEmpty() && jars.isEmpty()) {
@@ -109,18 +111,18 @@ public final class ListPage {
         TextComponent.Builder footer = line().append(Component.text(INDENT));
 
         if (!updates.isEmpty()) {
-            footer.append(button("Update all", from("/catalog update all", screen),
+            footer.append(button("Update all", from(on("/catalog update all", server), screen),
                     BRAND, "Update all plugins")).append(Component.space());
         }
 
-        footer.append(button("Search", "/catalog search ", MUTED, "Search Modrinth"))
+        footer.append(button("Search", on("/catalog search ", server), MUTED, "Search Modrinth"))
                 .append(Component.space())
-                .append(button("Trash", "/catalog trash", MUTED, "Show trashed plugins"))
+                .append(button("Trash", on("/catalog trash", server), MUTED, "Show trashed plugins"))
                 .append(Component.space())
-                .append(button("History", "/catalog history", MUTED, "What Catalog has done"));
+                .append(button("History", on("/catalog history", server), MUTED, "What Catalog has done"));
 
         if (networked) {
-            footer.append(Component.space()).append(switchServer("list", null));
+            footer.append(Component.space()).append(networkButton());
         }
 
         out.add(footer.build());
@@ -129,7 +131,7 @@ public final class ListPage {
     }
 
     /**
-     * @param server the server the list belongs to, or null for this one
+     * @param server the server's name, or null for this one
      */
     private static Component header(String server, int plugins, long updates) {
 
@@ -147,72 +149,6 @@ public final class ListPage {
         return header.build();
     }
 
-    /**
-     * Another server's plugins as it last published them.
-     *
-     */
-    public static List<Component> remote(Peer peer) {
-
-        List<Inventory.Plugin> ordered = new ArrayList<>(peer.inventory().plugins());
-
-        ordered.sort(Comparator
-                .comparing((Inventory.Plugin plugin) -> plugin.update() == null)
-                .thenComparing(plugin -> plugin.name().toLowerCase(Locale.ROOT)));
-
-        long updates = ordered.stream().filter(plugin -> plugin.update() != null).count();
-        List<Component> out = new ArrayList<>();
-
-        out.add(header(peer.name(), ordered.size(), updates));
-
-        if (!peer.online()) {
-            out.add(Component.text(INDENT + "Offline. Last seen " + ago(peer.inventory().publishedAt()),
-                    MUTED));
-        }
-
-        out.add(Component.empty());
-
-        for (Inventory.Plugin plugin : ordered) {
-            out.add(remoteRow(plugin));
-        }
-
-        if (ordered.isEmpty()) {
-            out.add(Component.text(INDENT + "No plugins", MUTED));
-        }
-
-        out.add(Component.empty());
-        out.add(buttons(List.of(
-                button("Trash", on("/catalog trash", peer.name()), MUTED, "Show its trashed plugins"),
-                button("History", on("/catalog history", peer.name()), MUTED, "What Catalog did there"),
-                switchServer("list", peer.name()))));
-
-        return out;
-    }
-
-    private static Component remoteRow(Inventory.Plugin plugin) {
-
-        Component info = Component.text(plugin.name(), TEXT)
-                .append(Component.newline())
-                .append(Component.text(plugin.version() == null ? "unknown version" : plugin.version(), MUTED))
-                .append(Component.text("  " + plugin.channel().apiName(), MUTED));
-
-        TextComponent.Builder row = line()
-                .append(Component.text(INDENT))
-                .append(Component.text(plugin.name(), TEXT).hoverEvent(HoverEvent.showText(info)));
-
-        if (plugin.update() != null) {
-            row.append(Component.text(" ↑", BRAND)
-                    .hoverEvent(HoverEvent.showText(Component.text(plugin.update() + " available", TEXT))));
-        }
-
-        if (plugin.waiting()) {
-            row.append(Component.text("  restart", PENDING));
-        } else if (plugin.held()) {
-            row.append(Component.text("  held", MUTED));
-        }
-
-        return row.build();
-    }
-
     public static Component filtersLine(String shown, String clear) {
         return line()
                 .append(Component.text(INDENT + "Filters: ", MUTED))
@@ -223,28 +159,34 @@ public final class ListPage {
     }
 
     private static Component row(TrackedPlugin plugin, UpdateCandidate update,
-                                 EnableCheck.Failure failure, boolean self, String screen) {
+                                 EnableCheck.Failure failure, boolean self, String server,
+                                 String screen) {
 
         TextComponent.Builder row = line()
                 .append(Component.text(INDENT))
-                .append(name(plugin, screen));
+                .append(name(plugin, server, screen));
 
         if (failure != null && failure.canRollBack()) {
             row.append(Component.space()).append(JoinNotice.rollbackIcon(
-                    from(JoinNotice.rollbackCommand(plugin), screen), plugin.previousVersionNumber(),
+                    from(on(JoinNotice.rollbackCommand(plugin), server), screen), plugin.previousVersionNumber(),
                     failure.previousRemoved()));
         }
 
         if (update != null && !plugin.pendingLoad()) {
-            row.append(Component.space()).append(icon("↑", BRAND,
-                    from("/catalog update " + key(plugin), screen),
-                    "Download " + update.to() + " for the next restart" + replaces(plugin)));
+
+            String command = on("/catalog update " + key(plugin), server);
+
+            row.append(Component.space()).append(Permitted.unless(command,
+                    icon("↑", BRAND, from(command, screen),
+                            "Download " + update.to() + " for the next restart" + replaces(plugin)),
+                    Component.text("↑", BRAND).hoverEvent(HoverEvent.showText(
+                            Component.text(update.to() + " available", TEXT)))));
         }
 
         // No remove button on Catalog's own row.
         if (!self) {
             row.append(Component.space()).append(icon("×", DANGER,
-                    from("/catalog uninstall " + key(plugin), screen),
+                    from(on("/catalog uninstall " + key(plugin), server), screen),
                     "Move " + plugin.displayName() + " to the trash"));
         }
 
@@ -260,7 +202,7 @@ public final class ListPage {
         return row.build();
     }
 
-    private static Component untrackedRow(InstalledJar jar, String screen) {
+    private static Component untrackedRow(InstalledJar jar, String server, String screen) {
 
         String shown = shownName(jar);
 
@@ -275,13 +217,13 @@ public final class ListPage {
                 .append(Component.text(INDENT))
                 .append(Component.text(shown, MUTED).hoverEvent(HoverEvent.showText(hover)))
                 .append(Component.space())
-                .append(icon("+", BRAND, from("/catalog track " + quoted(jar.fileName()),
+                .append(icon("+", BRAND, from(on("/catalog track " + quoted(jar.fileName()), server),
                         screen), "Track " + shown))
                 .append(Component.text("  untracked", MUTED))
                 .build();
     }
 
-    private static Component name(TrackedPlugin plugin, String screen) {
+    private static Component name(TrackedPlugin plugin, String server, String screen) {
 
         Component info = Component.text(plugin.displayName(), TEXT)
                 .append(Component.newline())
@@ -292,7 +234,7 @@ public final class ListPage {
                 .append(Component.text(String.valueOf(plugin.fileName()), MUTED))
                 .append(waiting(plugin));
 
-        String command = "/catalog info " + key(plugin);
+        String command = on("/catalog info " + key(plugin), server);
 
         return Permitted.link(Component.text(plugin.displayName(), TEXT), from(command, screen),
                 info.append(Component.newline()).append(Component.newline())

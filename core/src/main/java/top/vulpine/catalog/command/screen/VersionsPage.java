@@ -4,9 +4,10 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
-import top.vulpine.catalog.command.screen.widget.Pager;
 import top.vulpine.catalog.command.navigation.Screen;
 import top.vulpine.catalog.command.permission.Permitted;
+import top.vulpine.catalog.command.screen.widget.Pager;
+import top.vulpine.catalog.command.screen.widget.Widgets;
 import top.vulpine.catalog.modrinth.GameVersions;
 import top.vulpine.catalog.modrinth.model.ModrinthProject;
 import top.vulpine.catalog.modrinth.model.ModrinthVersion;
@@ -34,15 +35,16 @@ public final class VersionsPage {
      *
      * @param untracked    whether the project's jar is in the plugins folder but untracked
      * @param incompatible whether builds for other Minecraft versions are included
+     * @param server       the server to pick one for, or null for this one
      */
     public static List<Component> versions(ModrinthProject project, String gameVersion,
                                            GameVersions names,
                                            Map<ReleaseChannel, ModrinthVersion> newest,
                                            TrackedPlugin installed, boolean untracked,
-                                           boolean incompatible, String from) {
+                                           boolean incompatible, String from, String server) {
 
         List<Component> out = head(project, incompatible ? "newest" : "newest for " + gameVersion,
-                incompatible, newest.isEmpty());
+                incompatible, newest.isEmpty(), server);
 
         for (ReleaseChannel channel : ReleaseChannel.values()) {
 
@@ -50,7 +52,7 @@ public final class VersionsPage {
 
             if (version != null) {
                 out.add(versionRow(project, version, true, installed, untracked, gameVersion, names,
-                        from));
+                        from, server));
             }
         }
 
@@ -58,9 +60,9 @@ public final class VersionsPage {
 
         out.add(line()
                 .append(Component.text(INDENT))
-                .append(backOrInfo(from, project.slug()))
+                .append(backOrInfo(from, project.slug(), server))
                 .append(Component.space())
-                .append(button("All builds", from(allPage(project, incompatible, 1), from), MUTED,
+                .append(button("All builds", from(allPage(project, incompatible, 1, server), from), MUTED,
                         "Every build, newest first"))
                 .build());
 
@@ -73,29 +75,31 @@ public final class VersionsPage {
      * @param untracked    whether the project's jar is in the plugins folder but untracked
      * @param incompatible whether builds for other Minecraft versions are included
      * @param from         the trail the newest builds were opened from
+     * @param server       the server to pick one for, or null for this one
      */
     public static List<Component> allVersions(ModrinthProject project, List<ModrinthVersion> versions,
                                               TrackedPlugin installed, boolean untracked,
                                               String gameVersion, GameVersions names,
-                                              boolean incompatible, int page, String from) {
+                                              boolean incompatible, int page, String from, String server) {
 
         Pager pager = Pager.of(versions.size(), EVERY, page);
 
         List<Component> out = head(project,
                 versions.size() + " builds" + (incompatible ? "" : " for " + gameVersion),
-                incompatible, versions.isEmpty());
+                incompatible, versions.isEmpty(), server);
 
         for (ModrinthVersion version : pager.slice(versions)) {
-            out.add(versionRow(project, version, false, installed, untracked, gameVersion, names, from));
+            out.add(versionRow(project, version, false, installed, untracked, gameVersion, names, from,
+                    server));
         }
 
         out.add(Component.empty());
 
-        String newest = from("/catalog versions " + project.slug()
-                + (incompatible ? " --incompatible" : ""), from);
+        String newest = from(on("/catalog versions " + project.slug()
+                + (incompatible ? " --incompatible" : ""), server), from);
 
         out.add(pager.footer(List.of(button("Back", newest, MUTED, "The newest release, beta and alpha")),
-                "Newer", "Older", shown -> from(allPage(project, incompatible, shown), from)));
+                "Newer", "Older", shown -> from(allPage(project, incompatible, shown, server), from)));
 
         return out;
     }
@@ -106,12 +110,11 @@ public final class VersionsPage {
      * @param empty whether there are no builds to list
      */
     private static List<Component> head(ModrinthProject project, String subtitle, boolean incompatible,
-                                        boolean empty) {
+                                        boolean empty, String server) {
 
         List<Component> out = new ArrayList<>();
 
-        out.add(line()
-                .append(title(project.title(), BRAND))
+        out.add(Widgets.head(project.title(), server)
                 .append(Component.text("  " + subtitle, MUTED))
                 .build());
 
@@ -129,9 +132,9 @@ public final class VersionsPage {
         return out;
     }
 
-    private static String allPage(ModrinthProject project, boolean incompatible, int page) {
-        return "/catalog versions " + project.slug() + " --all"
-                + (incompatible ? " --incompatible" : "") + (page > 1 ? " --page " + page : "");
+    private static String allPage(ModrinthProject project, boolean incompatible, int page, String server) {
+        return on("/catalog versions " + project.slug() + " --all"
+                + (incompatible ? " --incompatible" : "") + (page > 1 ? " --page " + page : ""), server);
     }
 
     /** How many builds one page of the full list shows. */
@@ -143,7 +146,7 @@ public final class VersionsPage {
     private static Component versionRow(ModrinthProject project, ModrinthVersion version,
                                         boolean channelFirst, TrackedPlugin installed,
                                         boolean untracked, String gameVersion, GameVersions names,
-                                        String from) {
+                                        String from, String server) {
 
         boolean current = installed != null && version.id().equals(installed.versionId());
         boolean staged = installed != null && version.id().equals(installed.stagedVersionId())
@@ -194,14 +197,14 @@ public final class VersionsPage {
 
         // While a build is waiting the installed row cancels it.
         String command = staged ? null
-                : current && waiting ? from("/catalog cancel " + project.slug(), here)
+                : current && waiting ? from(on("/catalog cancel " + project.slug(), server), here)
                 : current || untracked ? null
-                : from("/catalog install " + project.slug() + " " + version.id()
-                        + (runs ? "" : " --incompatible"), here);
+                : from(on("/catalog install " + project.slug() + " " + version.id()
+                        + (runs ? "" : " --incompatible"), server), here);
 
         if (command == null) {
             return row.hoverEvent(HoverEvent.showText(hover))
-                    .clickEvent(ClickEvent.suggestCommand("/catalog info " + project.slug()))
+                    .clickEvent(ClickEvent.suggestCommand(on("/catalog info " + project.slug(), server)))
                     .build();
         }
 

@@ -4,11 +4,11 @@ import revxrsal.commands.annotation.Default;
 import revxrsal.commands.annotation.Description;
 import revxrsal.commands.annotation.Flag;
 import revxrsal.commands.annotation.Named;
-import revxrsal.commands.annotation.Optional;
 import revxrsal.commands.annotation.Subcommand;
 import revxrsal.commands.annotation.SuggestWith;
 import revxrsal.commands.orphan.OrphanCommand;
 import top.vulpine.catalog.Errors;
+import top.vulpine.catalog.command.argument.Caller;
 import top.vulpine.catalog.command.argument.Suggestions;
 import top.vulpine.catalog.command.navigation.ClickContext;
 import top.vulpine.catalog.command.navigation.Press;
@@ -19,7 +19,7 @@ import top.vulpine.catalog.command.service.Chat;
 import top.vulpine.catalog.command.service.Confirmations;
 import top.vulpine.catalog.command.service.Lookup;
 import top.vulpine.catalog.command.service.Redraw;
-import top.vulpine.catalog.command.service.Screens;
+import top.vulpine.catalog.command.service.Scopes;
 import top.vulpine.catalog.platform.Viewer;
 import top.vulpine.catalog.server.Server;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
@@ -42,26 +42,27 @@ public final class TrashCommand implements OrphanCommand {
 
     private final Lookup lookup;
 
-    private final Screens screens;
+    private final Scopes scopes;
 
     private final Redraw redraw;
 
-    public TrashCommand(Server server, ClickContext context, Chat chat, Confirmations confirmations, Lookup lookup, Screens screens, Redraw redraw) {
+    public TrashCommand(Server server, ClickContext context, Chat chat, Confirmations confirmations, Lookup lookup,
+                        Scopes scopes, Redraw redraw) {
         this.server = server;
         this.context = context;
         this.chat = chat;
         this.confirmations = confirmations;
         this.lookup = lookup;
-        this.screens = screens;
+        this.scopes = scopes;
         this.redraw = redraw;
     }
 
-    @Subcommand("trash")
+    @Subcommand({"trash", "on <server> trash"})
     @Description("Show plugins you have removed")
     @RequiresPermission("command.trash")
-    public void trash(Viewer viewer, @Flag("page") @Default("1") int page,
-                      @Optional @Flag("server") @SuggestWith(Suggestions.Servers.class) String server) {
-        chat.runAsync(viewer, () -> screens.showTrash(viewer, Math.max(page, 1), server));
+    public void trash(Caller caller,
+                      @Flag("page") @Default("1") int page) {
+        scopes.run(caller, scope -> scope.screens().showTrash(caller.viewer(), Math.max(page, 1)));
     }
 
     /**

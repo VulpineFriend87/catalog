@@ -11,6 +11,7 @@ bstats = "3.2.1"
 folialib = "0.5.2"
 commons = "0.3.1"
 lamp = "4.0.2"
+brigadier = "1.0.18"
 jedis = "8.0.2"
 
 junit = "6.1.3"
@@ -21,6 +22,7 @@ pluginyml = "0.9.0"
 
 [libraries]
 paper = { module = "io.papermc.paper:paper-api", version.ref = "paper" }
+paper-mojangapi = { module = "io.papermc.paper:paper-mojangapi", version.ref = "paper" }
 velocity = { module = "com.velocitypowered:velocity-api", version.ref = "velocity" }
 gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 adventure-api = { module = "net.kyori:adventure-api", version.ref = "adventure" }
@@ -42,6 +44,8 @@ lamp-common = { module = "io.github.revxrsal:lamp.common", version.ref = "lamp" 
 lamp-bukkit = { module = "io.github.revxrsal:lamp.bukkit", version.ref = "lamp" }
 lamp-velocity = { module = "io.github.revxrsal:lamp.velocity", version.ref = "lamp" }
 lamp-brigadier = { module = "io.github.revxrsal:lamp.brigadier", version.ref = "lamp" }
+
+brigadier = { module = "com.mojang:brigadier", version.ref = "brigadier" }
 
 jedis = { module = "redis.clients:jedis", version.ref = "jedis" }
 

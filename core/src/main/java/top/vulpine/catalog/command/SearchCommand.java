@@ -7,9 +7,9 @@ import revxrsal.commands.annotation.Named;
 import revxrsal.commands.annotation.Sized;
 import revxrsal.commands.annotation.Subcommand;
 import revxrsal.commands.orphan.OrphanCommand;
+import top.vulpine.catalog.command.argument.Caller;
 import top.vulpine.catalog.command.permission.RequiresPermission;
-import top.vulpine.catalog.command.service.Screens;
-import top.vulpine.catalog.platform.Viewer;
+import top.vulpine.catalog.command.service.Scopes;
 
 import java.util.List;
 
@@ -18,18 +18,20 @@ import java.util.List;
  */
 public final class SearchCommand implements OrphanCommand {
 
-    private final Screens screens;
+    private final Scopes scopes;
 
-    public SearchCommand(Screens screens) {
-        this.screens = screens;
+    public SearchCommand(Scopes scopes) {
+        this.scopes = scopes;
     }
 
-    @Subcommand("search")
+    @Subcommand({"search", "on <server> search"})
     @Description("Find plugins on Modrinth")
     @RequiresPermission("command.search")
-    public void search(Viewer viewer, @Named("query") @Sized(max = Commands.MAX_WORDS) List<String> query,
+    public void search(Caller caller,
+                       @Named("query") @Sized(max = Commands.MAX_WORDS) List<String> query,
                        @Flag("page") @Default("1") int page) {
-        screens.runSearch(viewer, String.join(" ", query), Math.max(page, 1));
+        scopes.run(caller, scope ->
+                scope.screens().showSearch(caller.viewer(), String.join(" ", query), Math.max(page, 1)));
     }
 
 }

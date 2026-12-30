@@ -1,10 +1,9 @@
 package top.vulpine.catalog.command.screen;
 
 import net.kyori.adventure.text.Component;
-import top.vulpine.catalog.command.screen.widget.Pager;
 import top.vulpine.catalog.command.permission.Permitted;
+import top.vulpine.catalog.command.screen.widget.Pager;
 import top.vulpine.catalog.modrinth.model.SearchHit;
-import top.vulpine.catalog.network.model.Peer;
 import top.vulpine.catalog.modrinth.model.SearchResults;
 
 import java.util.ArrayList;
@@ -27,16 +26,14 @@ public final class SearchPage {
     }
 
     /**
-     * @param peers the servers on the network, or none while it is off
-     * @param self  the name of this server, or null while the network is off
+     * @param server the server searched for, or null for this one
      */
     public static List<Component> search(String query, SearchResults results, int page,
-                                         Set<String> installedProjects, List<Peer> peers, String self) {
+                                         Set<String> installedProjects, String server) {
 
         List<Component> out = new ArrayList<>();
 
-        out.add(line()
-                .append(title("Search", BRAND))
+        out.add(head("Search", server)
                 .append(Component.text("  " + query, TEXT))
                 .append(Component.text("  " + results.totalHits() + " results", MUTED))
                 .build());
@@ -49,15 +46,7 @@ public final class SearchPage {
         }
 
         for (SearchHit hit : results.hits()) {
-
-            String where = where(hit, peers, self);
-
-            // Found for the Minecraft versions of no server.
-            if (where != null && where.isEmpty()) {
-                continue;
-            }
-
-            out.add(hit(hit, installedProjects.contains(hit.projectId()), where));
+            out.add(hit(hit, installedProjects.contains(hit.projectId()), server));
         }
 
         Pager pager = Pager.of(results.totalHits(), PAGE, page);
@@ -65,43 +54,16 @@ public final class SearchPage {
         if (pager.pages() > 1) {
             out.add(Component.empty());
             out.add(pager.footer(List.of(), "Previous", "Next",
-                    shown -> "/catalog search " + query + " --page " + shown));
+                    shown -> on("/catalog search " + query + " --page " + shown, server)));
         }
 
         return out;
     }
 
     /**
-     * The server a result runs on when it does not run here.
-     *
-     * @return null when it runs here or the network is off, empty when it runs on no server
+     * @param server the server searched for, or null for this one
      */
-    private static String where(SearchHit hit, List<Peer> peers, String self) {
-
-        String elsewhere = "";
-
-        for (Peer peer : peers) {
-
-            if (!peer.runs(hit.categories(), hit.versions())) {
-                continue;
-            }
-
-            if (peer.name().equals(self)) {
-                return null;
-            }
-
-            if (elsewhere.isEmpty()) {
-                elsewhere = peer.name();
-            }
-        }
-
-        return peers.isEmpty() ? null : elsewhere;
-    }
-
-    /**
-     * @param where the server it runs on when it does not run here, or null
-     */
-    private static Component hit(SearchHit result, boolean installed, String where) {
+    private static Component hit(SearchHit result, boolean installed, String server) {
 
         Component info = Component.text(result.title(), TEXT)
                 .append(Component.newline())
@@ -110,14 +72,13 @@ public final class SearchPage {
                 .append(Component.newline())
                 .append(Component.text(result.author() == null ? "" : "by " + result.author(), MUTED));
 
-        String command = "/catalog info " + result.slug();
+        String command = on("/catalog info " + result.slug(), server);
 
         return Permitted.link(line()
                         .append(Component.text(INDENT))
                         .append(Component.text(result.title(), TEXT))
                         .append(Component.text("  " + compact(result.downloads()), MUTED))
                         .append(installed ? Component.text("  installed", DONE) : Component.empty())
-                        .append(where == null ? Component.empty() : Component.text("  " + where, PENDING))
                         .build(),
                 from(command, null),
                 info.append(Component.newline()).append(Component.newline())

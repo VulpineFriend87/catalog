@@ -3,6 +3,7 @@ package top.vulpine.catalog.command.service;
 import net.kyori.adventure.text.Component;
 import top.vulpine.catalog.Catalog;
 import top.vulpine.catalog.command.Commands;
+import top.vulpine.catalog.command.permission.Permitted;
 import top.vulpine.catalog.command.screen.Outcomes;
 import top.vulpine.catalog.platform.Viewer;
 
@@ -58,13 +59,18 @@ public final class Chat {
 
         viewer.send(Component.empty());
 
+        boolean removed = false;
+
         for (Component line : lines) {
 
             Component shown = Commands.PERMISSIONS.shown(viewer, line);
 
-            if (shown != null) {
+            // The empty line after a removed one goes with it.
+            if (shown != null && !(removed && Permitted.isBlank(shown))) {
                 viewer.send(shown);
             }
+
+            removed = shown == null;
         }
     }
 

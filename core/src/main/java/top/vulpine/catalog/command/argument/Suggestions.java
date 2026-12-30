@@ -9,6 +9,7 @@ import top.vulpine.catalog.Catalog;
 import top.vulpine.catalog.command.screen.widget.Format;
 import top.vulpine.catalog.history.History;
 import top.vulpine.catalog.jar.model.InstalledJar;
+import top.vulpine.catalog.network.model.Peer;
 import top.vulpine.catalog.server.ServerState;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
 import top.vulpine.catalog.trash.model.TrashEntry;
@@ -18,6 +19,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
@@ -38,7 +41,7 @@ public final class Suggestions {
 
             List<String> names = new ArrayList<>();
 
-            for (InstalledJar jar : server(context).untracked()) {
+            for (InstalledJar jar : read(context, ServerState::untracked)) {
                 names.add(Format.shownName(jar));
             }
 
@@ -52,7 +55,7 @@ public final class Suggestions {
 
         @Override
         public Collection<String> getSuggestions(@NotNull ExecutionContext<CommandActor> context) {
-            return matching(context, History.plugins(server(context).history()));
+            return matching(context, History.plugins(read(context, ServerState::history)));
         }
 
     }
@@ -74,22 +77,28 @@ public final class Suggestions {
 
     }
 
-    /** The plugins installed anywhere on the network as of the last publish. */
+    /** The plugins installed anywhere on the network. */
     public static final class NetworkPlugins implements SuggestionProvider<CommandActor> {
 
         @Override
         public Collection<String> getSuggestions(@NotNull ExecutionContext<CommandActor> context) {
-            return matching(context, context.lamp().dependency(Catalog.class).getKnownPlugins());
-        }
 
-    }
+            Set<String> slugs = new TreeSet<>();
 
-    /** The servers on the network as of the last publish. */
-    public static final class Servers implements SuggestionProvider<CommandActor> {
+            for (Peer peer : known(context)) {
 
-        @Override
-        public Collection<String> getSuggestions(@NotNull ExecutionContext<CommandActor> context) {
-            return matching(context, context.lamp().dependency(Catalog.class).getKnownServers());
+                if (peer.state() == null) {
+                    continue;
+                }
+
+                for (TrackedPlugin plugin : peer.state().plugins()) {
+                    if (plugin.slug() != null) {
+                        slugs.add(plugin.slug());
+                    }
+                }
+            }
+
+            return matching(context, List.copyOf(slugs));
         }
 
     }
@@ -110,7 +119,7 @@ public final class Suggestions {
         @Override
         public Collection<String> getSuggestions(@NotNull ExecutionContext<CommandActor> context) {
 
-            Set<String> waiting = server(context).updates().keySet();
+            Set<String> waiting = Set.copyOf(read(context, state -> state.updates().keySet()));
             List<String> names = names(context, plugin -> waiting.contains(plugin.projectId()));
 
             if (!names.isEmpty()) {
@@ -150,7 +159,7 @@ public final class Suggestions {
 
             List<String> names = new ArrayList<>();
 
-            for (TrashEntry entry : server(context).trash()) {
+            for (TrashEntry entry : read(context, ServerState::trash)) {
                 names.add(quoted(entry.displayName()));
             }
 
@@ -167,7 +176,7 @@ public final class Suggestions {
 
             List<String> names = new ArrayList<>();
 
-            for (TrashEntry entry : server(context).trash()) {
+            for (TrashEntry entry : read(context, ServerState::trash)) {
                 names.add(quoted(entry.displayName()));
             }
 
@@ -181,15 +190,52 @@ public final class Suggestions {
     }
 
     /**
+     * The servers on the network.
+     */
+    static Collection<String> servers(Catalog catalog, StringStream input) {
+        return matching(input, catalog.knownServers());
+    }
+
+    /**
      * Narrows a list of completions to what has been typed so far.
      *
      * <p>Lamp sends server-side suggestions without filtering them by the input.</p>
      */
     private static Collection<String> matching(ExecutionContext<CommandActor> context,
                                                List<String> names) {
+        return matching(context.input(), names);
+    }
 
-        StringStream input = context.input();
+    private static Collection<String> matching(StringStream input, List<String> names) {
+
+        // Brigadier leaves the input at the start of the line.
+        if (input.position() == 0) {
+            return matching(lastArgument(input.source()), names);
+        }
+
         return matching(input.hasRemaining() ? input.peekRemaining() : "", names);
+    }
+
+    /**
+     * @return what follows the last space outside quotes
+     */
+    static String lastArgument(String line) {
+
+        int start = 0;
+        boolean quoted = false;
+
+        for (int i = 0; i < line.length(); i++) {
+
+            char character = line.charAt(i);
+
+            if (character == '"') {
+                quoted = !quoted;
+            } else if (character == ' ' && !quoted) {
+                start = i + 1;
+            }
+        }
+
+        return line.substring(start);
     }
 
     /**
@@ -225,15 +271,41 @@ public final class Suggestions {
         return trimmed.startsWith("\"") ? trimmed.substring(1) : trimmed;
     }
 
-    private static ServerState server(ExecutionContext<CommandActor> context) {
-        return context.lamp().dependency(Catalog.class).getLocal();
+    /**
+     * What the server the line is about holds.
+     *
+     * @return nothing when the line names a server that cannot be read
+     */
+    private static <T> List<T> read(ExecutionContext<CommandActor> context,
+                                    Function<ServerState, Collection<T>> field) {
+
+        Catalog catalog = context.lamp().dependency(Catalog.class);
+
+        // Lamp has not read the server yet when it completes a flag.
+        String[] words = context.input().source().split(" ");
+
+        if (words.length < 3 || !words[1].equalsIgnoreCase("on") || words[2].equals(catalog.getServerName())) {
+            return List.copyOf(field.apply(catalog.getLocal()));
+        }
+
+        for (Peer peer : catalog.known()) {
+            if (peer.name().equals(words[2]) && peer.state() != null) {
+                return List.copyOf(field.apply(peer.state()));
+            }
+        }
+
+        return List.of();
+    }
+
+    private static List<Peer> known(ExecutionContext<CommandActor> context) {
+        return context.lamp().dependency(Catalog.class).known();
     }
 
     private static List<String> names(ExecutionContext<CommandActor> context, Predicate<TrackedPlugin> filter) {
 
         List<String> names = new ArrayList<>();
 
-        for (TrackedPlugin tracked : server(context).plugins()) {
+        for (TrackedPlugin tracked : read(context, ServerState::plugins)) {
 
             if (filter.test(tracked)) {
                 names.add(suggestionFor(tracked));

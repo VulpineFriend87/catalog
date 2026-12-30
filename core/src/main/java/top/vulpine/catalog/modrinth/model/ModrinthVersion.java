@@ -19,7 +19,6 @@ public final class ModrinthVersion {
     private String projectId;
     private String name;
     private String versionNumber;
-    private String changelog;
     private ReleaseChannel versionType;
     private Instant datePublished;
     private int downloads;

@@ -46,6 +46,16 @@ public final class ServerTarget {
         return gameVersion == null ? null : List.of(gameVersion);
     }
 
+    /**
+     * Whether something published for these loaders and Minecraft versions runs here.
+     *
+     * @param gameVersions the Minecraft versions it declares. A proxy accepts any.
+     */
+    public boolean runs(List<String> loaders, List<String> gameVersions) {
+        return loaders != null && loaders.stream().anyMatch(loaders()::contains)
+                && (gameVersion == null || gameVersions == null || gameVersions.contains(gameVersion));
+    }
+
     @Override
     public String toString() {
         return platform.id() + (gameVersion == null ? "" : " " + gameVersion) + " on Java "

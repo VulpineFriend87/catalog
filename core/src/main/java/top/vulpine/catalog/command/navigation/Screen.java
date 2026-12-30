@@ -41,7 +41,6 @@ public sealed interface Screen {
 
         void servers(ServersScreen screen);
 
-
         void change(ChangeScreen screen);
 
     }
@@ -65,7 +64,7 @@ public sealed interface Screen {
         }
 
         if (token.startsWith(InfoScreen.PREFIX)) {
-            return new InfoScreen(token.substring(InfoScreen.PREFIX.length()));
+            return InfoScreen.parse(token);
         }
 
         if (token.startsWith(SettingsScreen.PREFIX)) {
@@ -161,24 +160,39 @@ public sealed interface Screen {
 
     /**
      * One project's page.
+     *
+     * @param server the server it is about, or null for the one the next screen shows
      */
-    record InfoScreen(String slug) implements Screen {
+    record InfoScreen(String slug, String server) implements Screen {
 
         private static final String PREFIX = "info:";
 
+        public InfoScreen(String slug) {
+            this(slug, null);
+        }
+
         @Override
         public String token() {
-            return PREFIX + slug;
+            return PREFIX + slug + (server == null ? "" : "@" + server);
         }
 
         @Override
         public String reopen() {
-            return "/catalog info " + slug;
+            return "/catalog " + (server == null ? "" : "on " + server + " ") + "info " + slug;
         }
 
         @Override
         public void accept(Visitor visitor) {
             visitor.info(this);
+        }
+
+        private static InfoScreen parse(String token) {
+
+            String about = token.substring(PREFIX.length());
+            int at = about.indexOf('@');
+
+            return at < 0 ? new InfoScreen(about)
+                    : new InfoScreen(about.substring(0, at), about.substring(at + 1));
         }
 
     }

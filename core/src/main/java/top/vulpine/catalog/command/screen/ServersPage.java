@@ -3,16 +3,18 @@ package top.vulpine.catalog.command.screen;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.event.HoverEvent;
-import net.kyori.adventure.text.format.TextColor;
 import top.vulpine.catalog.command.navigation.Screen;
 import top.vulpine.catalog.command.navigation.Trail;
+import top.vulpine.catalog.command.permission.Permitted;
 import top.vulpine.catalog.command.screen.widget.Pager;
 import top.vulpine.catalog.modrinth.model.ModrinthProject;
-import top.vulpine.catalog.network.model.Inventory;
 import top.vulpine.catalog.network.model.Peer;
+import top.vulpine.catalog.server.ServerState;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
+import top.vulpine.catalog.update.model.UpdateCandidate;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 import static top.vulpine.catalog.command.screen.widget.Palette.*;
@@ -39,20 +41,19 @@ public final class ServersPage {
                                           String here) {
 
         TextComponent.Builder hover = Component.text()
-                .append(Component.text("On " + installedOn(project, peers) + " of " + peers.size()
-                        + " servers", TEXT));
+                .append(Component.text(installedOn(project, peers), TEXT));
 
         for (Peer peer : ordered(peers, self)) {
 
-            Inventory.Plugin plugin = find(peer, project);
+            TrackedPlugin plugin = find(peer.state(), project);
+            UpdateCandidate update = update(peer.state(), project);
 
             hover.append(Component.newline())
                     .append(Component.text("  " + peer.name() + "  ", TEXT))
-                    .append(!peer.online() ? Component.text("offline", MUTED)
-                            : plugin == null ? Component.text("not installed", MUTED)
-                            : Component.text(plugin.version(), MUTED))
-                    .append(plugin != null && plugin.update() != null
-                            ? Component.text("  ↑ " + plugin.update(), BRAND) : Component.empty());
+                    .append(Component.text(peer.state() == null ? "not compatible"
+                            : plugin == null ? "not installed" : String.valueOf(plugin.versionNumber()), MUTED))
+                    .append(update == null ? Component.empty() : Component.text("  ↑ " + update.to(), BRAND))
+                    .append(peer.online() ? Component.empty() : Component.text("  offline", MUTED));
         }
 
         String command = from("/catalog servers " + project.slug(), here);
@@ -66,15 +67,12 @@ public final class ServersPage {
     /**
      * One row per server with what can be done to the plugin there.
      *
-     * @param self      the name of this server
-     * @param local     the plugin as tracked on this server, or null when it is not installed here
-     * @param update    whether this server offers an update for it
-     * @param ownPlugin whether the plugin is Catalog itself
-     * @param from      the trail the tab was opened from, or null when the command was typed
+     * @param self  the name of this server
+     * @param local what this server holds
+     * @param from  the trail the page was opened from, or null when the command was typed
      */
     public static List<Component> servers(ModrinthProject project, List<Peer> peers, String self,
-                                          TrackedPlugin local, boolean update, boolean ownPlugin,
-                                          String from, int page) {
+                                          ServerState local, String from, int page) {
 
         String key = project.slug();
         String here = Trail.within(new Screen.ServersScreen(key).token(), from);
@@ -85,179 +83,129 @@ public final class ServersPage {
 
         out.add(line()
                 .append(title(project.title(), BRAND))
-                .append(Component.text("  on " + installedOn(project, peers) + " of " + peers.size()
-                        + " servers", MUTED))
+                .append(Component.text("  " + installedOn(project, peers), MUTED))
                 .build());
 
         out.add(Component.empty());
 
         for (Peer peer : pager.slice(ordered)) {
-            out.add(peer.name().equals(self) ? localRow(project, peer, local, update, ownPlugin, here)
-                    : remoteRow(project, peer));
+            out.add(peer.name().equals(self) ? row(project, peer, local, null, here)
+                    : row(project, peer, peer.state(), peer.name(), here));
         }
 
         out.add(Component.empty());
-        out.add(pager.footer(List.of(backOrInfo(from, key)), "Previous", "Next",
+        out.add(pager.footer(List.of(backOrInfo(from, key, null)), "Previous", "Next",
                 shown -> from("/catalog servers " + key + " --page " + shown, from)));
 
         return out;
     }
 
-    private static Component localRow(ModrinthProject project, Peer peer, TrackedPlugin local,
-                                      boolean update, boolean ownPlugin, String here) {
-
-        String key = project.slug();
-
-        if (local != null) {
-
-            List<Component> actions = new ArrayList<>();
-
-            if (update) {
-                actions.add(button("Update", from("/catalog update " + key, here), BRAND,
-                        "Download it for the next restart"));
-            }
-
-            actions.add(button("Switch", from("/catalog versions " + key, here), MUTED,
-                    "Choose a different version"));
-            actions.add(button("Settings", from("/catalog settings " + key, here), MUTED,
-                    "Open the settings page"));
-
-            if (!ownPlugin) {
-                actions.add(button("Remove", from("/catalog uninstall " + key, here), DANGER,
-                        "Move to the trash"));
-            }
-
-            return row(tick(local.versionNumber(), local.channel().apiName(), local.isPinned(),
-                    local.awaitingRestart()), Component.text(peer.name(), BRAND), actions);
-        }
-
-        if (!peer.runs(project.loaders(), project.gameVersions())) {
-            return row(null, Component.text(peer.name(), BRAND),
-                    List.of(Component.text("not for this server", MUTED)));
-        }
-
-        return row(null, Component.text(peer.name(), BRAND), List.of(
-                button("Install", from("/catalog install " + key, here), BRAND, "Install it on this server"),
-                button("Versions", from("/catalog versions " + key, here), MUTED,
-                        "Choose a build to install")));
-    }
-
-    private static Component remoteRow(ModrinthProject project, Peer peer) {
-
-        if (!peer.online()) {
-            return row(null, Component.text(peer.name(), MUTED), List.of(Component.text("offline", MUTED)));
-        }
-
-        Component name = Component.text(peer.name(), TEXT);
-        Inventory.Plugin plugin = find(peer, project);
-
-        if (plugin != null) {
-
-            List<Component> actions = new ArrayList<>();
-
-            if (plugin.update() != null) {
-                actions.add(later("Update", BRAND));
-            }
-
-            actions.addAll(List.of(later("Switch", MUTED), later("Settings", MUTED),
-                    later("Remove", DANGER)));
-
-            return row(tick(plugin.version(), plugin.channel().apiName(), plugin.held(), plugin.waiting()),
-                    name, actions);
-        }
-
-        if (!peer.runs(project.loaders(), project.gameVersions())) {
-            return row(null, name, List.of(Component.text("not for this server", MUTED)));
-        }
-
-        return row(null, name, List.of(later("Install", BRAND), later("Versions", MUTED)));
-    }
-
     /**
-     * A server's row. The tick shows when the plugin is installed there.
-     *
-     * @param tick the tick, or null when it is not installed there
+     * @param state  what the server holds, or null when this Catalog cannot read it
+     * @param server the server's name, or null for this one
      */
-    private static Component row(Component tick, Component name, List<Component> rest) {
+    private static Component row(ModrinthProject project, Peer peer, ServerState state, String server,
+                                 String here) {
 
+        TrackedPlugin plugin = find(state, project);
+
+        // The tick shows when the plugin is installed there.
         TextComponent.Builder row = line()
                 .append(Component.text(INDENT))
-                .append(tick == null ? Component.text("   ") : tick)
-                .append(name);
+                .append(plugin == null ? Component.text("   ") : tick(plugin))
+                .append(Component.text(peer.name(), server == null ? BRAND : TEXT));
 
-        for (Component part : rest) {
+        if (!peer.online()) {
+            row.append(Component.text("  offline", MUTED));
+        }
+
+        for (Component part : actions(project, state, plugin, server, here)) {
             row.append(Component.space()).append(part);
         }
 
         return row.build();
     }
 
+    private static List<Component> actions(ModrinthProject project, ServerState state, TrackedPlugin plugin,
+                                           String server, String here) {
+
+        if (state == null) {
+            return List.of(Component.text("not compatible", MUTED));
+        }
+
+        String key = project.slug();
+        String install = on("/catalog install " + key, server);
+        String versions = from(on("/catalog versions " + key, server), here);
+        Component choose = button("Versions", versions, MUTED, "The newest release, beta and alpha");
+
+        if (plugin == null) {
+
+            if (!state.target().runs(project.loaders(), project.gameVersions())) {
+                return List.of(Component.text("not for this server", MUTED));
+            }
+
+            return List.of(button("Install", from(install, here), BRAND, "Install it on this server"), choose);
+        }
+
+        List<Component> actions = new ArrayList<>();
+
+        if (update(state, project) != null && !plugin.pendingLoad()) {
+            actions.add(button("Update", from(on("/catalog update " + key, server), here), BRAND,
+                    "Download it for the next restart"));
+        }
+
+        actions.add(Permitted.unless(install,
+                button("Switch", versions, MUTED, "Choose a different version"), choose));
+        actions.add(button("Settings", from(on("/catalog settings " + key, server), here), MUTED,
+                "Open the settings page"));
+
+        if (!state.isSelf(plugin)) {
+            actions.add(button("Remove", from(on("/catalog uninstall " + key, server), here), DANGER,
+                    "Move to the trash"));
+        }
+
+        return actions;
+    }
+
     /**
      * The tick that says it is installed. The hover holds the details.
      */
-    private static Component tick(String version, String channel, boolean held, boolean waiting) {
+    private static Component tick(TrackedPlugin plugin) {
 
         TextComponent.Builder hover = Component.text()
-                .append(Component.text(version == null ? "unknown version" : version, TEXT))
-                .append(Component.text("  " + channel, MUTED));
+                .append(Component.text(plugin.versionNumber() == null ? "unknown version"
+                        : plugin.versionNumber(), TEXT))
+                .append(Component.text("  " + plugin.channel().apiName(), MUTED));
 
-        if (held) {
+        if (plugin.isPinned()) {
             hover.append(Component.newline()).append(Component.text("held", MUTED));
         }
 
-        if (waiting) {
+        if (plugin.awaitingRestart()) {
             hover.append(Component.newline()).append(Component.text("waiting for a restart", PENDING));
         }
 
         return Component.text("✔ ", DONE).hoverEvent(HoverEvent.showText(hover.build()));
     }
 
-    /**
-     * A button for another server. It does nothing until actions reach other servers.
-     */
-    private static Component later(String label, TextColor colour) {
-        return Component.text("[", MUTED)
-                .append(Component.text(label, colour))
-                .append(Component.text("]", MUTED))
-                .hoverEvent(HoverEvent.showText(
-                        Component.text("Not available on other servers yet", MUTED)));
+    private static TrackedPlugin find(ServerState state, ModrinthProject project) {
+        return state == null ? null : state.plugin(project.id());
     }
 
-    private static Inventory.Plugin find(Peer peer, ModrinthProject project) {
-
-        for (Inventory.Plugin plugin : peer.inventory().plugins()) {
-            if (project.id().equals(plugin.projectId())) {
-                return plugin;
-            }
-        }
-
-        return null;
+    private static UpdateCandidate update(ServerState state, ModrinthProject project) {
+        return state == null ? null : state.updates().get(project.id());
     }
 
-    private static long installedOn(ModrinthProject project, List<Peer> peers) {
-        return peers.stream().filter(peer -> find(peer, project) != null).count();
+    private static String installedOn(ModrinthProject project, List<Peer> peers) {
+        long installed = peers.stream().filter(peer -> find(peer.state(), project) != null).count();
+        return "on " + installed + " of " + peers.size() + " servers";
     }
 
     /**
-     * This server first. The others follow by name.
+     * This server first. The others keep their order.
      */
     private static List<Peer> ordered(List<Peer> peers, String self) {
-
-        List<Peer> out = new ArrayList<>();
-
-        for (Peer peer : peers) {
-            if (peer.name().equals(self)) {
-                out.add(peer);
-            }
-        }
-
-        for (Peer peer : peers) {
-            if (!peer.name().equals(self)) {
-                out.add(peer);
-            }
-        }
-
-        return out;
+        return peers.stream().sorted(Comparator.comparing(peer -> !peer.name().equals(self))).toList();
     }
 
 }

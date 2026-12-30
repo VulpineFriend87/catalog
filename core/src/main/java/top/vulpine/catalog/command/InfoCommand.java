@@ -5,32 +5,29 @@ import revxrsal.commands.annotation.Named;
 import revxrsal.commands.annotation.Subcommand;
 import revxrsal.commands.annotation.SuggestWith;
 import revxrsal.commands.orphan.OrphanCommand;
+import top.vulpine.catalog.command.argument.Caller;
 import top.vulpine.catalog.command.argument.Suggestions;
 import top.vulpine.catalog.command.permission.RequiresPermission;
-import top.vulpine.catalog.command.service.Chat;
-import top.vulpine.catalog.command.service.Screens;
-import top.vulpine.catalog.platform.Viewer;
+import top.vulpine.catalog.command.service.Scopes;
 
 /**
  * {@code /catalog info}.
  */
 public final class InfoCommand implements OrphanCommand {
 
-    private final Chat chat;
+    private final Scopes scopes;
 
-    private final Screens screens;
-
-    public InfoCommand(Chat chat, Screens screens) {
-        this.chat = chat;
-        this.screens = screens;
+    public InfoCommand(Scopes scopes) {
+        this.scopes = scopes;
     }
 
-    @Subcommand("info")
+    @Subcommand({"info", "on <server> info"})
     @Description("Details for any plugin")
     @RequiresPermission("command.info")
-    public void info(Viewer viewer,
+    public void info(Caller caller,
                      @Named("plugin") @SuggestWith(Suggestions.Tracked.class) String query) {
-        chat.runAsync(viewer, () -> screens.showProject(viewer, query));
+
+        scopes.run(caller, scope -> scope.screens().showProject(caller.viewer(), query));
     }
 
 }

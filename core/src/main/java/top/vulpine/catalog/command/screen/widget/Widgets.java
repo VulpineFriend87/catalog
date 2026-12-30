@@ -6,12 +6,14 @@ import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.format.TextDecoration;
+import top.vulpine.catalog.command.Commands;
 import top.vulpine.catalog.command.navigation.ClickContext;
 import top.vulpine.catalog.command.navigation.Press;
 import top.vulpine.catalog.command.navigation.Screen;
 import top.vulpine.catalog.command.navigation.Trail;
 import top.vulpine.catalog.command.permission.Permitted;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -23,6 +25,8 @@ import static top.vulpine.catalog.command.screen.widget.Palette.*;
 public final class Widgets {
 
     public static final String INDENT = "  ";
+
+    private static final String ROOT = "/catalog";
 
     private Widgets() {
     }
@@ -44,11 +48,16 @@ public final class Widgets {
 
     /**
      * Back to the screen this one was opened from, or the info page when the command was typed.
+     *
+     * @param server the server the screen shows, or null for this one
      */
-    public static Component backOrInfo(String from, String key) {
+    public static Component backOrInfo(String from, String key, String server) {
+
+        String info = on("/catalog info " + key, server);
+
         return from == null || from.isEmpty()
-                ? button("Info", "/catalog info " + key, MUTED, "Open the info page")
-                : button("Back", backTo(from, "/catalog info " + key), MUTED, "Back");
+                ? button("Info", info, MUTED, "Open the info page")
+                : button("Back", backTo(from, info, server), MUTED, "Back");
     }
 
     /**
@@ -56,8 +65,9 @@ public final class Widgets {
      *
      * @param from     the trail a payload carried, or null when there was none
      * @param fallback where to go when nothing was carried
+     * @param server   the server the screen shows, or null for this one
      */
-    public static String backTo(String from, String fallback) {
+    public static String backTo(String from, String fallback, String server) {
 
         Screen screen = Screen.parse(Trail.current(from));
 
@@ -65,19 +75,23 @@ public final class Widgets {
             return fallback;
         }
 
+        String reopen = screen.reopen();
+
+        // The servers page belongs to no server.
+        String command = Commands.PERMISSIONS.runsOnAnyServer(reopen) ? on(reopen, server) : reopen;
+
         // A confirmation reopened from itself is redrawn and never confirmed.
-        return from(screen.reopen(), screen instanceof Screen.ChangeScreen ? from : Trail.parent(from));
+        return from(command, screen instanceof Screen.ChangeScreen ? from : Trail.parent(from));
     }
 
     /**
      * A command aimed at another server.
      *
-     * <p>{@code --server} goes last. The client only accepts flags in the order they are declared.</p>
-     *
-     * @param server the server it runs on, or null for this one
+     * @param command a {@code /catalog} command without the button wrapper
+     * @param server  the server it runs on, or null for this one
      */
     public static String on(String command, String server) {
-        return server == null ? command : command + " --server " + server;
+        return server == null ? command : ROOT + " on " + server + command.substring(ROOT.length());
     }
 
     /**
@@ -92,13 +106,16 @@ public final class Widgets {
     }
 
     /**
-     * The button that opens the same screen on another server.
+     * The line under the title of an offline server's screen.
      *
-     * @param screen what {@code /catalog switch} reopens: list, history or trash
-     * @param server the server the screen shows, or null for this one
+     * @param lastSeen when it last published itself
      */
-    public static Component switchServer(String screen, String server) {
-        return button("Switch server", on("/catalog switch " + screen, server), MUTED, "Show another server");
+    public static Component offline(Instant lastSeen) {
+        return Component.text(INDENT + "Offline. Last seen " + Format.ago(lastSeen), MUTED);
+    }
+
+    public static Component networkButton() {
+        return button("Network", "/catalog network", MUTED, "The servers on the network");
     }
 
     /**

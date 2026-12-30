@@ -14,6 +14,7 @@ import revxrsal.commands.bukkit.actor.BukkitCommandActor;
 import top.vulpine.catalog.Catalog;
 import top.vulpine.catalog.CatalogAction;
 import top.vulpine.catalog.command.Commands;
+import top.vulpine.catalog.command.argument.Callers;
 import top.vulpine.catalog.command.navigation.ClickCommand;
 import top.vulpine.catalog.command.navigation.ClickContext;
 import top.vulpine.catalog.command.permission.RequiresPermission;
@@ -83,7 +84,7 @@ public final class CatalogPaper extends JavaPlugin {
         }
 
         Lamp<BukkitCommandActor> lamp = BukkitLamp.builder(this)
-                .senderResolver(PaperViewer.RESOLVER)
+                .accept(new Callers<>(actor -> new PaperViewer(actor.sender())))
                 .permissionForAnnotation(RequiresPermission.class, annotation ->
                         actor -> new PaperViewer(actor.sender()).has(annotation.value()))
                 .dependency(Catalog.class, catalog)
@@ -95,6 +96,7 @@ public final class CatalogPaper extends JavaPlugin {
         lamp.register(new ClickCommand(clicks));
         clicks.dispatcher((actor, line) -> lamp.dispatch((BukkitCommandActor) actor, line));
 
+        getServer().getPluginManager().registerEvents(new ServerLiterals(catalog::knownServers), this);
         getServer().getPluginManager().registerEvents(new ServerStarted(catalog.getEnableCheck()), this);
         getServer().getPluginManager().registerEvents(new JoinNotifier(new JoinNews(catalog)), this);
 

@@ -23,6 +23,7 @@ class ScreenTest {
                 new Screen.ListScreen(EnumSet.of(ListFilter.UPDATES, ListFilter.HELD)),
                 new Screen.TrashScreen(),
                 new Screen.InfoScreen("luckperms"),
+                new Screen.InfoScreen("luckperms", "survival"),
                 new Screen.SettingsScreen("luckperms"),
                 new Screen.ChangeScreen("install", "luckperms", "abc"),
                 new Screen.ChangeScreen("update", "luckperms", null));
@@ -36,6 +37,8 @@ class ScreenTest {
     @DisplayName("a screen reopens with the command that opened it")
     void reopen() {
         assertEquals("/catalog list --updates", new Screen.ListScreen(Set.of(ListFilter.UPDATES)).reopen());
+        assertEquals("/catalog info luckperms", new Screen.InfoScreen("luckperms").reopen());
+        assertEquals("/catalog on survival info luckperms", new Screen.InfoScreen("luckperms", "survival").reopen());
         assertEquals("/catalog install luckperms abc", new Screen.ChangeScreen("install", "luckperms", "abc").reopen());
     }
 

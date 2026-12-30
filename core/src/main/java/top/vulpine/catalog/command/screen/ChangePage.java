@@ -111,7 +111,7 @@ public final class ChangePage {
         }
 
         row.add(button("Cancel", backTo(press.screen(), change == Change.INSTALL
-                        || change == Change.UPDATE ? "/catalog info " + slug : "/catalog versions " + slug),
+                        || change == Change.UPDATE ? "/catalog info " + slug : "/catalog versions " + slug, null),
                 MUTED, "Leave it as it is"));
 
         out.add(buttons(row));

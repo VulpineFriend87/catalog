@@ -111,11 +111,6 @@ public final class LocalServer implements Server {
     }
 
     @Override
-    public InstalledJar untracked(String projectId) {
-        return library.untrackedJar(projectId);
-    }
-
-    @Override
     public List<HistoryEntry> history() {
         return history.all();
     }

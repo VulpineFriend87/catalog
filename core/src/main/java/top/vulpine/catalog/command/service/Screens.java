@@ -17,6 +17,7 @@ import top.vulpine.catalog.command.screen.SearchPage;
 import top.vulpine.catalog.command.screen.ServersPage;
 import top.vulpine.catalog.command.screen.SettingsPage;
 import top.vulpine.catalog.command.screen.TrashPage;
+import top.vulpine.catalog.command.screen.widget.Widgets;
 import top.vulpine.catalog.install.DependencyResolver;
 import top.vulpine.catalog.jar.model.InstalledJar;
 import top.vulpine.catalog.modrinth.Projects;
@@ -27,26 +28,30 @@ import top.vulpine.catalog.modrinth.model.ReleaseChannel;
 import top.vulpine.catalog.modrinth.model.SearchResults;
 import top.vulpine.catalog.network.model.Peer;
 import top.vulpine.catalog.platform.Viewer;
-import top.vulpine.catalog.server.Server;
-import top.vulpine.catalog.tracking.EnableCheck;
+import top.vulpine.catalog.server.ServerState;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
 
+import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 import static top.vulpine.catalog.command.service.Chat.send;
 
 /**
- * Sends the screens commands open.
+ * Sends the screens commands open on one server.
  */
 public final class Screens {
 
     private final Catalog catalog;
 
-    private final Server server;
+    /** The name of the server the screens are about, or null for this one. */
+    private final String name;
+
+    /** When the server last published itself, or null while it is online. */
+    private final Instant lastSeen;
+
+    private final ServerState server;
 
     private final Projects projects;
 
@@ -56,14 +61,34 @@ public final class Screens {
 
     private final Lookup lookup;
 
-    public Screens(Catalog catalog, Server server, Projects projects, Chat chat, Confirmations confirmations,
-                   Lookup lookup) {
+    /**
+     * @param name     the server's name, or null for this one
+     * @param lastSeen when an offline server last published itself, or null while it is online
+     */
+    public Screens(Catalog catalog, String name, Instant lastSeen, ServerState server, Projects projects,
+                   Chat chat, Confirmations confirmations, Lookup lookup) {
         this.catalog = catalog;
+        this.name = name;
+        this.lastSeen = lastSeen;
         this.server = server;
         this.projects = projects;
         this.chat = chat;
         this.confirmations = confirmations;
         this.lookup = lookup;
+    }
+
+    /**
+     * Sends a screen about this server. The line under the title says when it is offline.
+     *
+     * @param lines the screen with its title first
+     */
+    public void show(Viewer viewer, List<Component> lines) {
+
+        if (lastSeen != null) {
+            lines.add(1, Widgets.offline(lastSeen));
+        }
+
+        send(viewer, lines);
     }
 
     /**
@@ -97,24 +122,9 @@ public final class Screens {
                 notFor, projects.named(needs), asked, Trail.within(here, asked == null ? null : asked.screen()), command));
     }
 
-    /**
-     * @param other the server whose trash to show, or null for this one
-     */
-    public void showTrash(Viewer viewer, int page, String other) {
-
+    public void showTrash(Viewer viewer, int page) {
         confirmations.abandon(viewer);
-        int retention = server.trashRetentionDays();
-
-        if (!isRemote(other)) {
-            send(viewer, TrashPage.trash(server.trash(), retention, page, null, networked()));
-            return;
-        }
-
-        Peer peer = peer(viewer, other);
-
-        if (peer != null) {
-            send(viewer, TrashPage.trash(peer.inventory().trash(), retention, page, peer.name(), true));
-        }
+        show(viewer, TrashPage.trash(server.trash(), server.trashRetentionDays(), page, name, networked()));
     }
 
     /**
@@ -122,7 +132,7 @@ public final class Screens {
      */
     public void showSettings(Viewer viewer, TrackedPlugin tracked, String from) {
         confirmations.abandon(viewer);
-        send(viewer, SettingsPage.settings(tracked, server.defaultSoakMinutes(), from));
+        show(viewer, SettingsPage.settings(tracked, server.defaultSoakMinutes(), from, name));
     }
 
     /**
@@ -131,22 +141,10 @@ public final class Screens {
      * <p>Blocks, so it must be called off the main thread.</p>
      *
      * @param refresh whether to ask Modrinth again first
-     * @param other   the server whose plugins to show, or null for this one
      */
-    public void showList(Viewer viewer, boolean refresh, Set<ListFilter> filters, String other) {
+    public void showList(Viewer viewer, boolean refresh, Set<ListFilter> filters) {
 
         confirmations.abandon(viewer);
-
-        if (isRemote(other)) {
-
-            Peer peer = peer(viewer, other);
-
-            if (peer != null) {
-                send(viewer, ListPage.remote(peer));
-            }
-
-            return;
-        }
 
         if (server.plugins().isEmpty() && server.untracked().isEmpty()) {
             send(viewer, Outcomes.nothingTracked());
@@ -162,14 +160,7 @@ public final class Screens {
             }
         }
 
-        Map<String, EnableCheck.Failure> notEnabled = new HashMap<>();
-
-        for (EnableCheck.Failure failure : server.failures()) {
-            notEnabled.put(failure.plugin().projectId(), failure);
-        }
-
-        send(viewer, ListPage.list(server.plugins(), server.updates(), notEnabled, server.ownFileName(),
-                server.untracked(), filters, server.checkedAt(), server.unreachable(), networked()));
+        show(viewer, ListPage.list(server, filters, name, networked()));
     }
 
     /**
@@ -191,74 +182,10 @@ public final class Screens {
     }
 
     /**
-     * Sends the servers to open a screen on.
-     *
-     * <p>Blocks, so it must be called off the main thread.</p>
-     *
-     * @param screen the screen to reopen: list, history or trash
-     * @param shown  the server the screen shows now, or null for this one
+     * Whether this server is on a network.
      */
-    public void showSwitch(Viewer viewer, String screen, String shown) {
-
-        confirmations.abandon(viewer);
-
-        if (catalog.getServerName() == null) {
-            send(viewer, Outcomes.networkOff());
-            return;
-        }
-
-        String self = catalog.getServerName();
-        send(viewer, NetworkPage.pick(peers(), self, shown == null ? self : shown, screen));
-    }
-
-    /**
-     * Whether this server is on the network.
-     */
-    private boolean networked() {
+    public boolean networked() {
         return catalog.getServerName() != null;
-    }
-
-    /**
-     * Whether a {@code --server} value names another server.
-     */
-    public boolean isRemote(String other) {
-        return other != null && !other.equals(catalog.getServerName());
-    }
-
-    /**
-     * Another server as it last published itself. Tells the viewer when there is none.
-     *
-     * <p>Blocks, so it must be called off the main thread.</p>
-     *
-     * @return the server, or null when the network is off or does not know it
-     */
-    public Peer peer(Viewer viewer, String other) {
-
-        if (catalog.getServerName() == null) {
-            send(viewer, Outcomes.networkOff());
-            return null;
-        }
-
-        for (Peer peer : peers()) {
-            if (peer.name().equals(other)) {
-                return peer;
-            }
-        }
-
-        send(viewer, Outcomes.unknownServer(other));
-        return null;
-    }
-
-    /**
-     * The servers on the network, or none when it cannot be read.
-     */
-    private List<Peer> peers() {
-
-        try {
-            return catalog.peers();
-        } catch (RuntimeException e) {
-            return List.of();
-        }
     }
 
     /**
@@ -290,11 +217,11 @@ public final class Screens {
             ModrinthVersion described = tracked != null ? lookup.installedBuild(tracked)
                     : untracked != null ? lookup.identified(untracked) : target;
 
-            send(viewer, InfoPage.project(project, lookup.author(project.id()), latest, target, tracked,
+            show(viewer, InfoPage.project(project, lookup.author(project.id()), latest, target, tracked,
                     untracked, server.isSelf(tracked),
                     projects.declared(described, DependencyType.REQUIRED),
                     projects.declared(described, DependencyType.OPTIONAL),
-                    server.target().loaders(), catalog.gameVersions(), serversButton(project)));
+                    server.target().loaders(), catalog.gameVersions(), serversButton(project), name));
 
         } catch (Exception e) {
             send(viewer, Outcomes.unreachable(Errors.rootMessage(e)));
@@ -310,8 +237,17 @@ public final class Screens {
 
         confirmations.abandon(viewer);
 
-        if (catalog.getServerName() == null) {
+        if (!networked()) {
             send(viewer, Outcomes.networkOff());
+            return;
+        }
+
+        List<Peer> peers;
+
+        try {
+            peers = catalog.peers();
+        } catch (RuntimeException e) {
+            send(viewer, Outcomes.networkUnreachable(Errors.rootMessage(e)));
             return;
         }
 
@@ -319,17 +255,8 @@ public final class Screens {
 
             ModrinthProject project = lookup.projectFor(query);
 
-            if (project == null) {
-                send(viewer, Outcomes.unknownPlugin(query));
-                return;
-            }
-
-            TrackedPlugin local = server.plugin(project.id());
-            boolean update = local != null && !local.pendingLoad()
-                    && server.updates().containsKey(project.id());
-
-            send(viewer, ServersPage.servers(project, peers(), catalog.getServerName(), local, update,
-                    server.isSelf(local), from, page));
+            send(viewer, project == null ? List.of(Outcomes.unknownPlugin(query))
+                    : ServersPage.servers(project, peers, catalog.getServerName(), server, from, page));
 
         } catch (Exception e) {
             send(viewer, Outcomes.unreachable(Errors.rootMessage(e)));
@@ -343,11 +270,19 @@ public final class Screens {
 
         List<Peer> peers = peers();
         return peers.size() > 1 ? ServersPage.serversButton(project, peers, catalog.getServerName(),
-                new Screen.InfoScreen(project.slug()).token()) : null;
+                new Screen.InfoScreen(project.slug(), name).token()) : null;
     }
 
-    public void runSearch(Viewer viewer, String query, int page) {
-        chat.runAsync(viewer, () -> showSearch(viewer, query, page));
+    /**
+     * The servers on the network, or none when it cannot be read.
+     */
+    private List<Peer> peers() {
+
+        try {
+            return catalog.peers();
+        } catch (RuntimeException e) {
+            return List.of();
+        }
     }
 
     /**
@@ -355,16 +290,13 @@ public final class Screens {
      *
      * <p>Blocks, so it must be called off the main thread.</p>
      */
-    private void showSearch(Viewer viewer, String query, int page) {
+    public void showSearch(Viewer viewer, String query, int page) {
 
         confirmations.abandon(viewer);
 
         try {
 
-            List<Peer> peers = peers();
-            SearchResults results = peers.size() > 1
-                    ? catalog.search(query, SearchPage.PAGE, (page - 1) * SearchPage.PAGE, peers)
-                    : projects.search(query, SearchPage.PAGE, (page - 1) * SearchPage.PAGE);
+            SearchResults results = projects.search(query, SearchPage.PAGE, (page - 1) * SearchPage.PAGE);
 
             // Text search does not match project ids. A one-word query that found nothing is tried as one.
             if (results.hits().isEmpty() && !query.contains(" ")) {
@@ -372,8 +304,7 @@ public final class Screens {
                 return;
             }
 
-            send(viewer, SearchPage.search(query, results, page, lookup.trackedProjectIds(),
-                    peers.size() > 1 ? peers : List.of(), catalog.getServerName()));
+            show(viewer, SearchPage.search(query, results, page, lookup.trackedProjectIds(), name));
 
         } catch (Exception e) {
             send(viewer, Outcomes.unreachable(Errors.rootMessage(e)));

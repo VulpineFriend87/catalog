@@ -67,8 +67,8 @@ public final class HelpPage {
                     new Entry("track", "<jar>", "Manage a plugin again")),
             List.of(
                     new Entry("network", "", "Servers on the network"),
+                    new Entry("on", "<server> [command]", "Run a command on another server"),
                     new Entry("servers", "<plugin>", "Where a plugin is installed"),
-                    new Entry("switch", "[list|history|trash]", "Open a screen on another server"),
                     new Entry("reload", "", "Reload the configuration")));
 
     private record Entry(String name, String arguments, String description) {

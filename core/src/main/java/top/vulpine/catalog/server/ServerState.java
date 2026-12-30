@@ -59,12 +59,6 @@ public interface ServerState {
     List<InstalledJar> untracked();
 
     /**
-     * @param projectId a Modrinth project
-     * @return its jar when it is there but untracked, or null
-     */
-    InstalledJar untracked(String projectId);
-
-    /**
      * @return what Catalog did. Newest first.
      */
     List<HistoryEntry> history();
@@ -101,6 +95,27 @@ public interface ServerState {
         }
 
         return null;
+    }
+
+    /**
+     * @param projectId a Modrinth project
+     * @return its jar when it is there but untracked, or null
+     */
+    default InstalledJar untracked(String projectId) {
+
+        for (InstalledJar jar : untracked()) {
+            if (projectId.equals(jar.projectId())) {
+                return jar;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Asks Modrinth what is out of date. Does nothing for a server read from the network.
+     */
+    default void refreshUpdates() {
     }
 
     /**

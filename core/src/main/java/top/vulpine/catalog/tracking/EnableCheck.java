@@ -1,5 +1,9 @@
 package top.vulpine.catalog.tracking;
 
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.experimental.Accessors;
 import top.vulpine.catalog.CatalogAction;
 import top.vulpine.catalog.history.History;
 import top.vulpine.catalog.history.HistoryEntry;
@@ -42,12 +46,22 @@ public final class EnableCheck {
 
     /**
      * A plugin the server did not enable.
-     *
-     * @param updated         false for a first install
-     * @param reason          what the server reported
-     * @param previousRemoved true when the build a rollback would return to is gone from Modrinth
      */
-    public record Failure(TrackedPlugin plugin, boolean updated, String reason, boolean previousRemoved) {
+    @Getter
+    @AllArgsConstructor(access = AccessLevel.PACKAGE)
+    @Accessors(fluent = true)
+    public static final class Failure {
+
+        private final TrackedPlugin plugin;
+
+        /** False for a first install. */
+        private final boolean updated;
+
+        /** What the server reported. */
+        private final String reason;
+
+        /** Whether the build a rollback would return to is gone from Modrinth. */
+        private final boolean previousRemoved;
 
         /**
          * @return whether a rollback can be offered

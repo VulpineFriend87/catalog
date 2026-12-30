@@ -8,19 +8,17 @@ import revxrsal.commands.annotation.Subcommand;
 import revxrsal.commands.annotation.SuggestWith;
 import revxrsal.commands.orphan.OrphanCommand;
 import top.vulpine.catalog.Catalog;
+import top.vulpine.catalog.command.argument.Caller;
 import top.vulpine.catalog.command.argument.HistoryKind;
 import top.vulpine.catalog.command.argument.Suggestions;
 import top.vulpine.catalog.command.navigation.ClickContext;
 import top.vulpine.catalog.command.permission.RequiresPermission;
 import top.vulpine.catalog.command.screen.HistoryPage;
 import top.vulpine.catalog.command.screen.Outcomes;
-import top.vulpine.catalog.command.service.Chat;
-import top.vulpine.catalog.command.service.Screens;
+import top.vulpine.catalog.command.service.Scopes;
 import top.vulpine.catalog.history.History;
 import top.vulpine.catalog.history.HistoryEntry;
-import top.vulpine.catalog.network.model.Peer;
 import top.vulpine.catalog.platform.Viewer;
-import top.vulpine.catalog.server.ServerState;
 
 import java.util.List;
 
@@ -31,53 +29,31 @@ import static top.vulpine.catalog.command.service.Chat.send;
  */
 public final class HistoryCommand implements OrphanCommand {
 
-    private final Catalog catalog;
-
-    private final ServerState server;
-
     private final ClickContext context;
 
-    private final Chat chat;
+    private final Scopes scopes;
 
-    private final Screens screens;
-
-    public HistoryCommand(Catalog catalog, ServerState server, ClickContext context, Chat chat, Screens screens) {
-        this.catalog = catalog;
-        this.server = server;
+    public HistoryCommand(ClickContext context, Scopes scopes) {
         this.context = context;
-        this.chat = chat;
-        this.screens = screens;
+        this.scopes = scopes;
     }
 
-    @Subcommand("history")
+    @Subcommand({"history", "on <server> history"})
     @Description("What Catalog has done")
     @RequiresPermission("command.history")
-    public void history(Viewer viewer,
+    public void history(Caller caller,
                         @Optional @Flag(value = "plugin", shorthand = 'l')
                         @SuggestWith(Suggestions.Logged.class) String which,
                         @Optional @Flag("author") String author,
                         @Optional @Flag("event") @SuggestWith(Suggestions.Kinds.class) String event,
-                        @Flag("page") @Default("1") int page,
-                        @Optional @Flag("server") @SuggestWith(Suggestions.Servers.class) String other) {
+                        @Flag("page") @Default("1") int page) {
 
+        Viewer viewer = caller.viewer();
         context.take(viewer);
 
-        chat.runAsync(viewer, () -> {
+        scopes.run(caller, scope -> {
 
-            List<HistoryEntry> log = server.history();
-            boolean remote = screens.isRemote(other);
-
-            if (remote) {
-
-                Peer peer = screens.peer(viewer, other);
-
-                if (peer == null) {
-                    return;
-                }
-
-                log = peer.inventory().history();
-            }
-
+            List<HistoryEntry> log = scope.state().history();
             String projectId = null;
             String label = null;
             StringBuilder command = new StringBuilder("/catalog history");
@@ -117,8 +93,8 @@ public final class HistoryCommand implements OrphanCommand {
                 command.append(" --event ").append(kind.label());
             }
 
-            send(viewer, HistoryPage.history(entries, Math.max(page, 1), label, command.toString(),
-                    remote ? other : null, catalog.getServerName() != null));
+            scope.screens().show(viewer, HistoryPage.history(entries, Math.max(page, 1), label,
+                    command.toString(), scope.server(), scope.screens().networked()));
         });
     }
 

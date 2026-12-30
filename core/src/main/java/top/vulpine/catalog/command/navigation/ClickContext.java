@@ -64,13 +64,22 @@ public final class ClickContext {
         String command = rest.substring(space + 1).trim();
 
         // Only Catalog's own commands.
-        if (!isCatalog(command)) {
-            return;
+        if (isCatalog(command)) {
+            run(actor, NOWHERE.equals(screen) ? null : screen, command);
         }
+    }
+
+    /**
+     * Runs a command as a button on a screen would.
+     *
+     * @param screen  what the button carried, or null for none
+     * @param command the command with its leading slash
+     */
+    public void run(CommandActor actor, String screen, String command) {
 
         String name = actor.name();
 
-        if (NOWHERE.equals(screen)) {
+        if (screen == null) {
             pending.remove(name);
         } else {
             pending.put(name, screen);
