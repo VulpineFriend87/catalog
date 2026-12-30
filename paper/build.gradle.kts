@@ -2,7 +2,6 @@ import net.minecrell.pluginyml.bukkit.BukkitPluginDescription.Permission.Default
 
 plugins {
     alias(libs.plugins.lombok)
-    alias(libs.plugins.shadow)
     alias(libs.plugins.pluginyml)
 }
 
@@ -28,36 +27,6 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.paper)
     testRuntimeOnly(libs.junit.launcher)
-}
-
-tasks {
-
-    jar {
-        enabled = false
-    }
-
-    shadowJar {
-        archiveFileName.set("Catalog-Paper-${project.version}.jar")
-
-        val basePackage = "top.vulpine.catalog.libs"
-        fun shade(original: String, shaded: String) {
-            relocate(original, "${basePackage}.${shaded}")
-        }
-
-        shade("eu.okaeri", "okaeri")
-        shade("org.bstats", "bstats")
-        shade("com.tcoded.folialib", "folialib")
-        shade("top.vulpine.commons", "commons")
-        shade("revxrsal.commands", "lamp")
-        shade("redis.clients", "redis")
-        shade("org.apache.commons.pool2", "pool2")
-        shade("org.json", "json")
-    }
-
-    build {
-        dependsOn(shadowJar)
-    }
-
 }
 
 bukkit {

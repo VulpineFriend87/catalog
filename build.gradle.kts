@@ -1,10 +1,11 @@
 plugins {
+    `java-library`
+    alias(libs.plugins.shadow)
     alias(libs.plugins.lombok) apply false
-    alias(libs.plugins.shadow) apply false
     alias(libs.plugins.pluginyml) apply false
 }
 
-subprojects {
+allprojects {
 
     apply(plugin = "java-library")
 
@@ -35,6 +36,42 @@ subprojects {
 
     tasks.withType<Test> {
         useJUnitPlatform()
+    }
+
+}
+
+dependencies {
+    implementation(project(":paper"))
+    implementation(project(":velocity"))
+}
+
+tasks {
+
+    jar {
+        enabled = false
+    }
+
+    shadowJar {
+        archiveFileName.set("Catalog-${project.version}.jar")
+
+        val basePackage = "top.vulpine.catalog.libs"
+        fun shade(original: String, shaded: String) {
+            relocate(original, "${basePackage}.${shaded}")
+        }
+
+        shade("eu.okaeri", "okaeri")
+        shade("org.bstats", "bstats")
+        shade("com.tcoded.folialib", "folialib")
+        shade("org.yaml.snakeyaml", "snakeyaml")
+        shade("top.vulpine.commons", "commons")
+        shade("revxrsal.commands", "lamp")
+        shade("redis.clients", "redis")
+        shade("org.apache.commons.pool2", "pool2")
+        shade("org.json", "json")
+    }
+
+    build {
+        dependsOn(shadowJar)
     }
 
 }

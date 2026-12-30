@@ -88,7 +88,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: plugin-jars
-          path: paper/build/libs/*.jar
+          path: build/libs/*.jar
           retention-days: 1
 
   publish:
@@ -107,7 +107,7 @@ jobs:
           modrinth-id: i5brxoU7
           modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
           files: build/libs/**/*.jar
-          version: ${{ needs.build.outputs.version }}+paper
+          version: ${{ needs.build.outputs.version }}
           name: ${{ needs.build.outputs.title || needs.build.outputs.version }}
           version-type: ${{ needs.build.outputs.type }}
           changelog: ${{ needs.build.outputs.changelog }}
@@ -115,6 +115,7 @@ jobs:
             paper
             purpur
             folia
+            velocity
           game-versions: |
             1.18.2
             1.19

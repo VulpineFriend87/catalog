@@ -1,6 +1,5 @@
 plugins {
     alias(libs.plugins.lombok)
-    alias(libs.plugins.shadow)
 }
 
 description = "Velocity frontend for Catalog."
@@ -24,37 +23,12 @@ dependencies {
 
 tasks {
 
-    jar {
-        enabled = false
-    }
-
     processResources {
         val version = project.version.toString()
         inputs.property("version", version)
         filesMatching("velocity-plugin.json") {
             expand("version" to version)
         }
-    }
-
-    shadowJar {
-        archiveFileName.set("Catalog-Velocity-${project.version}.jar")
-
-        val basePackage = "top.vulpine.catalog.libs"
-        fun shade(original: String, shaded: String) {
-            relocate(original, "${basePackage}.${shaded}")
-        }
-
-        shade("eu.okaeri", "okaeri")
-        shade("org.yaml.snakeyaml", "snakeyaml")
-        shade("top.vulpine.commons", "commons")
-        shade("revxrsal.commands", "lamp")
-        shade("redis.clients", "redis")
-        shade("org.apache.commons.pool2", "pool2")
-        shade("org.json", "json")
-    }
-
-    build {
-        dependsOn(shadowJar)
     }
 
 }
