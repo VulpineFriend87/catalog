@@ -1,6 +1,7 @@
 package top.vulpine.catalog.server;
 
 import top.vulpine.catalog.CatalogAction;
+import top.vulpine.catalog.Errors;
 import top.vulpine.catalog.config.Config;
 import top.vulpine.catalog.history.Event;
 import top.vulpine.catalog.history.History;
@@ -261,6 +262,7 @@ public final class LocalServer implements Server {
     @Override
     public void setChannel(TrackedPlugin plugin, ReleaseChannel channel, String by) {
         changing(plugin, current -> settings.channel(current, channel, by));
+        checkAgain();
     }
 
     @Override
@@ -276,6 +278,10 @@ public final class LocalServer implements Server {
     @Override
     public void setHeld(TrackedPlugin plugin, boolean held, String by) {
         changing(plugin, current -> settings.held(current, held, by));
+
+        if (!held) {
+            checkAgain();
+        }
     }
 
     @Override
@@ -311,6 +317,20 @@ public final class LocalServer implements Server {
 
         changed.run();
         return tracked;
+    }
+
+    /**
+     * Looks in the background for the updates a changed setting opens.
+     */
+    private void checkAgain() {
+
+        platform.async(() -> {
+            try {
+                refreshUpdates();
+            } catch (RuntimeException e) {
+                Logger.debug(CatalogAction.UPDATE, "Could not check for updates: " + Errors.rootMessage(e));
+            }
+        });
     }
 
     /**

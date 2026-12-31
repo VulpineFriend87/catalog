@@ -36,6 +36,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -118,11 +120,27 @@ class LocalServerTest {
     @DisplayName("a setting is changed, logged and reported")
     void setting() {
 
-        server.setChannel(plugin, ReleaseChannel.BETA, "vulpine");
+        server.setSoak(plugin, 30, "vulpine");
 
-        assertEquals(ReleaseChannel.BETA, server.plugin("P7dR8mSH").channel());
+        assertEquals(30, server.plugin("P7dR8mSH").soakMinutes());
         assertEquals("vulpine", server.history().get(0).by());
         assertEquals(1, changes.get());
+    }
+
+    @Test
+    @DisplayName("a setting that opens other updates checks for them")
+    void checksAgain() {
+
+        server.setHeld(plugin, true, "vulpine");
+        assertNull(server.checkedAt());
+
+        server.setHeld(plugin, false, "vulpine");
+        Instant unheld = server.checkedAt();
+        assertNotNull(unheld);
+
+        server.setChannel(plugin, ReleaseChannel.BETA, "vulpine");
+        assertNotSame(unheld, server.checkedAt());
+        assertEquals(ReleaseChannel.BETA, server.plugin("P7dR8mSH").channel());
     }
 
     @Test

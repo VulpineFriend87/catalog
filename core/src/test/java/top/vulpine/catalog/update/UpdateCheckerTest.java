@@ -301,6 +301,28 @@ class UpdateCheckerTest {
     }
 
     @Test
+    @DisplayName("a build found before a setting changed is only offered while the plugin takes it")
+    void offersWhatTheSettingsTake() {
+
+        TrackedPlugin plugin = new TrackedPlugin();
+        plugin.versionId("v1");
+        plugin.channel(ReleaseChannel.BETA);
+
+        ModrinthVersion beta = Json.gson().fromJson("{\"id\": \"v2\", \"version_type\": \"beta\"}",
+                ModrinthVersion.class);
+        assertTrue(UpdateChecker.offers(plugin, beta));
+
+        plugin.channel(ReleaseChannel.RELEASE);
+        assertFalse(UpdateChecker.offers(plugin, beta));
+
+        plugin.channel(ReleaseChannel.ALPHA);
+        assertTrue(UpdateChecker.offers(plugin, beta));
+
+        plugin.pinToCurrent();
+        assertFalse(UpdateChecker.offers(plugin, beta));
+    }
+
+    @Test
     @DisplayName("a pinned plugin is not even asked about")
     void skipsPinnedPlugins() {
 

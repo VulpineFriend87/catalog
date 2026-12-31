@@ -152,10 +152,11 @@ public final class UpdateChecker {
     /**
      * Whether a build is offered to a plugin as an update.
      *
-     * @return false when either is missing or the plugin is held
+     * @return false when either is missing, the plugin is held or its channel does not take the build
      */
     public static boolean offers(TrackedPlugin plugin, ModrinthVersion version) {
         return plugin != null && version != null && plugin.pinnedVersionId() == null
+                && (version.versionType() == null || plugin.channel().accepts(version.versionType()))
                 && isNewer(plugin, version);
     }
 

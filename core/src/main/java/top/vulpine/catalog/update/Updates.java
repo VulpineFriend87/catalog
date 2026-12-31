@@ -332,13 +332,13 @@ public final class Updates {
     }
 
     /**
-     * @return the update with the plugin as it is now, or null when it was staged, removed or switched
+     * @return the update with the plugin as it is now, or null when it is not on offer any more
      */
     private UpdateCandidate current(UpdateCandidate candidate) {
 
         TrackedPlugin current = tracking.byProjectId(candidate.plugin().projectId());
 
-        if (current == null || current.pendingLoad() || !UpdateChecker.isNewer(current, candidate.version())) {
+        if (current == null || current.pendingLoad() || !UpdateChecker.offers(current, candidate.version())) {
             return null;
         }
 
