@@ -41,6 +41,12 @@ public final class Mailbox {
     /** How long a server has to finish a request it received. */
     private static final Duration FINISH = Duration.ofMinutes(2);
 
+    /** How long to wait before sending a result again. */
+    private static final Duration AGAIN = Duration.ofSeconds(2);
+
+    /** How many times a result is sent before giving up. */
+    private static final int ATTEMPTS = 10;
+
     private final Network network;
 
     private final String server;
@@ -54,6 +60,8 @@ public final class Mailbox {
     private final Duration answer;
 
     private final Duration finish;
+
+    private final Duration again;
 
     private final AtomicBoolean opened = new AtomicBoolean();
 
@@ -77,11 +85,11 @@ public final class Mailbox {
      */
     public Mailbox(Network network, String server, BooleanSupplier joined, Consumer<Runnable> async,
                    Function<Action, JsonElement> run) {
-        this(network, server, joined, async, run, ANSWER, FINISH);
+        this(network, server, joined, async, run, ANSWER, FINISH, AGAIN);
     }
 
     Mailbox(Network network, String server, BooleanSupplier joined, Consumer<Runnable> async,
-            Function<Action, JsonElement> run, Duration answer, Duration finish) {
+            Function<Action, JsonElement> run, Duration answer, Duration finish, Duration again) {
         this.network = network;
         this.server = server;
         this.joined = joined;
@@ -89,6 +97,7 @@ public final class Mailbox {
         this.run = run;
         this.answer = answer;
         this.finish = finish;
+        this.again = again;
     }
 
     /**
@@ -238,11 +247,42 @@ public final class Mailbox {
             }
 
             send(request.from(), Message.builder().id(request.id()).kind(Message.Kind.RECEIVED));
-            send(request.from(), result(request).id(request.id()));
+            sendResult(request.from(), result(request).id(request.id()));
 
         } catch (RuntimeException e) {
             Logger.warn(CatalogAction.NETWORK, "Could not answer " + request.from() + ": "
                     + Errors.rootMessage(e));
+        }
+    }
+
+    /**
+     * Sends a result again while Redis cannot be reached.
+     */
+    private void sendResult(String to, Message.MessageBuilder result) {
+
+        for (int attempt = 1; ; attempt++) {
+
+            try {
+                send(to, result);
+                return;
+            } catch (NetworkException e) {
+
+                if (attempt == ATTEMPTS) {
+                    throw e;
+                }
+
+                pause();
+            }
+        }
+    }
+
+    private void pause() {
+
+        try {
+            Thread.sleep(again.toMillis());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new NetworkException("Interrupted");
         }
     }
 

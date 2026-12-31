@@ -50,7 +50,7 @@ class MailboxTest {
 
     private Mailbox open(String server, Consumer<Runnable> async, Function<Action, JsonElement> run) {
         Mailbox mailbox = new Mailbox(network, server, () -> joined || server.equals("lobby"), async, run,
-                SHORT, SHORT);
+                SHORT, SHORT, Duration.ofMillis(1));
         mailbox.open();
         return mailbox;
     }
@@ -83,6 +83,20 @@ class MailboxTest {
         });
 
         assertEquals("The disk is full", failure(InstallException.class));
+    }
+
+    @Test
+    @DisplayName("a result is sent again when Redis was away")
+    void sentAgain() {
+
+        open("survival", Runnable::run, action -> {
+            network.failing = 3;
+            return run(action);
+        });
+
+        assertEquals(3, lobby.ask("survival", EMPTY_TRASH).getAsInt());
+        assertEquals(0, network.failing);
+        assertEquals(1, ran.size());
     }
 
     @Test

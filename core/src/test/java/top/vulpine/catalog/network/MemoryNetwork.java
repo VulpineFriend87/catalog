@@ -30,6 +30,9 @@ public final class MemoryNetwork implements Network {
     /** The time on the network. */
     public Instant now = Instant.parse("2026-12-31T10:00:00Z");
 
+    /** How many of the next messages are lost to an error. */
+    public int failing;
+
     private final Map<String, Consumer<String>> mailboxes = new HashMap<>();
 
     /**
@@ -78,6 +81,12 @@ public final class MemoryNetwork implements Network {
 
     @Override
     public CompletionStage<Void> send(String server, String message) {
+
+        if (failing > 0) {
+            failing--;
+            return CompletableFuture.failedFuture(new IllegalStateException("Connection refused"));
+        }
+
         sent.add(new Sent(server, message));
         deliver(server, message);
         return CompletableFuture.completedFuture(null);
