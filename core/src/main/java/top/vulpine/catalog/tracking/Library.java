@@ -227,7 +227,7 @@ public final class Library {
             identified = modrinth.identify(hashes).join();
         } catch (Exception e) {
             // Without an answer from Modrinth every tracked plugin would be untracked.
-            Logger.warn(CatalogAction.SCAN, "Could not reach Modrinth, so nothing was reconciled: "
+            Logger.warn(CatalogAction.SCAN, "Nothing was reconciled: "
                     + Errors.rootMessage(e));
             return false;
         }

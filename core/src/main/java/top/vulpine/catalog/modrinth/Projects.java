@@ -114,7 +114,7 @@ public final class Projects {
             try {
                 versions = modrinth.versions(idOrSlug, tier, gameVersions).join();
             } catch (Exception e) {
-                throw new InstallException("Could not reach Modrinth: " + Errors.rootMessage(e), e);
+                throw new InstallException(Errors.rootMessage(e), e);
             }
 
             if (!versions.isEmpty()) {

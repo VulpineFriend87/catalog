@@ -75,7 +75,7 @@ public final class Downloader {
         try {
             modrinth.download(file.url(), target).join();
         } catch (Exception e) {
-            throw new InstallException("Download failed: " + Errors.rootMessage(e), e);
+            throw new InstallException(Errors.rootMessage(e), e);
         }
 
         try {

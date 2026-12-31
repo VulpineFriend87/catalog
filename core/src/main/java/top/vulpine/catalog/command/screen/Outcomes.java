@@ -305,10 +305,6 @@ public final class Outcomes {
         return Component.text("No build of " + title + " called " + named, DANGER);
     }
 
-    public static Component unreachable(String reason) {
-        return Component.text("Could not reach Modrinth: " + reason, DANGER);
-    }
-
     public static Component configFailed() {
         return Component.text("Could not read config.yml, check the console for errors.", DANGER);
     }

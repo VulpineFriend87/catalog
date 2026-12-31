@@ -81,9 +81,7 @@ public final class ListPage {
 
         if (state.unreachable() != null) {
 
-            Component reason = Component.text("Could not reach Modrinth", TEXT)
-                    .append(Component.newline())
-                    .append(Component.text(state.unreachable(), MUTED));
+            Component reason = Component.text(state.unreachable(), TEXT);
 
             out.add(Component.empty());
             out.add(Component.text(INDENT + "(" + (state.checkedAt() == null ? "never checked"

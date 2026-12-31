@@ -103,7 +103,7 @@ public final class VersionsCommand implements OrphanCommand {
                         Press.screenOf(data), scope.name()));
 
             } catch (Exception e) {
-                send(viewer, Outcomes.unreachable(Errors.rootMessage(e)));
+                send(viewer, Outcomes.failed(Errors.rootMessage(e)));
             }
         });
     }

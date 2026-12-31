@@ -223,7 +223,7 @@ public final class Screens {
                     server.target().loaders(), catalog.gameVersions(), serversButton(project), name));
 
         } catch (Exception e) {
-            send(viewer, Outcomes.unreachable(Errors.rootMessage(e)));
+            send(viewer, Outcomes.failed(Errors.rootMessage(e)));
         }
     }
 
@@ -263,7 +263,7 @@ public final class Screens {
                     from, page), ServersPage.offered(peers));
 
         } catch (Exception e) {
-            send(viewer, Outcomes.unreachable(Errors.rootMessage(e)));
+            send(viewer, Outcomes.failed(Errors.rootMessage(e)));
         }
     }
 
@@ -311,7 +311,7 @@ public final class Screens {
             show(viewer, SearchPage.search(query, results, page, lookup.trackedProjectIds(), name));
 
         } catch (Exception e) {
-            send(viewer, Outcomes.unreachable(Errors.rootMessage(e)));
+            send(viewer, Outcomes.failed(Errors.rootMessage(e)));
         }
     }
 

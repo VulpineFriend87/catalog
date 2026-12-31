@@ -1,8 +1,10 @@
 package top.vulpine.catalog.modrinth.http;
 
 import com.google.gson.JsonObject;
+import top.vulpine.catalog.CatalogAction;
 import top.vulpine.catalog.json.Json;
 import top.vulpine.catalog.modrinth.ModrinthException;
+import top.vulpine.commons.log.Logger;
 
 import java.io.IOException;
 import java.lang.reflect.Type;
@@ -165,17 +167,17 @@ public final class ApiTransport implements AutoCloseable {
 
                 if (response.statusCode() != 200) {
                     Files.deleteIfExists(partial);
-                    throw new ModrinthException("Download failed for " + url, response.statusCode(), null);
+                    throw failed("Download failed", url, response.statusCode());
                 }
 
                 Files.move(partial, target, StandardCopyOption.REPLACE_EXISTING);
                 return target;
 
             } catch (IOException e) {
-                throw new ModrinthException("Download failed for " + url, e);
+                throw failed("Download failed", url, e);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new ModrinthException("Download interrupted for " + url, e);
+                throw failed("Download interrupted", url, e);
             }
 
         }, executor);
@@ -212,18 +214,34 @@ public final class ApiTransport implements AutoCloseable {
                 }
 
                 if (status >= 400) {
-                    throw new ModrinthException("Modrinth answered " + status + " for " + url, status, null);
+                    throw failed("Could not reach Modrinth", url, status);
                 }
 
                 return response;
 
             } catch (IOException e) {
-                throw new ModrinthException("Could not reach Modrinth at " + url, e);
+                throw failed("Could not reach Modrinth", url, e);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new ModrinthException("Interrupted while calling " + url, e);
+                throw failed("Interrupted while calling Modrinth", url, e);
             }
         }
+    }
+
+    /**
+     * Logs the address of a failed request. The message leaves it out.
+     */
+    private static ModrinthException failed(String message, String url, Exception cause) {
+        Logger.debug(CatalogAction.NETWORK, message + ": " + url + " (" + cause + ")");
+        return new ModrinthException(message, cause);
+    }
+
+    /**
+     * Logs the address of a request answered with an error status.
+     */
+    private static ModrinthException failed(String message, String url, int status) {
+        Logger.debug(CatalogAction.NETWORK, message + ": " + url + " (error " + status + ")");
+        return new ModrinthException(message + " (error " + status + ")", status, null);
     }
 
 }
