@@ -7,6 +7,7 @@ import top.vulpine.catalog.command.navigation.Screen;
 import top.vulpine.catalog.command.screen.Change;
 import top.vulpine.catalog.command.screen.Outcomes;
 import top.vulpine.catalog.command.screen.widget.Format;
+import top.vulpine.catalog.command.screen.widget.Widgets;
 import top.vulpine.catalog.history.Event;
 import top.vulpine.catalog.install.DependencyResolver;
 import top.vulpine.catalog.install.Installer;
@@ -15,6 +16,7 @@ import top.vulpine.catalog.modrinth.Projects;
 import top.vulpine.catalog.modrinth.model.ModrinthProject;
 import top.vulpine.catalog.modrinth.model.ModrinthVersion;
 import top.vulpine.catalog.modrinth.model.ReleaseChannel;
+import top.vulpine.catalog.network.NetworkException;
 import top.vulpine.catalog.platform.Viewer;
 import top.vulpine.catalog.server.Server;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
@@ -34,11 +36,12 @@ import static top.vulpine.catalog.command.service.Chat.send;
  */
 public final class Installs {
 
+    /** The server's name, or null for this one. */
+    private final String name;
+
     private final Server server;
 
     private final Projects projects;
-
-    private final Chat chat;
 
     private final Confirmations confirmations;
 
@@ -48,11 +51,14 @@ public final class Installs {
 
     private final Redraw redraw;
 
-    public Installs(Server server, Projects projects, Chat chat, Confirmations confirmations, Lookup lookup,
+    /**
+     * @param name the server's name, or null for this one
+     */
+    public Installs(String name, Server server, Projects projects, Confirmations confirmations, Lookup lookup,
                     Screens screens, Redraw redraw) {
+        this.name = name;
         this.server = server;
         this.projects = projects;
-        this.chat = chat;
         this.confirmations = confirmations;
         this.lookup = lookup;
         this.screens = screens;
@@ -68,104 +74,100 @@ public final class Installs {
     public void runInstall(Viewer viewer, String query, String named, boolean incompatible,
                             String data) {
 
-        try {
+        ModrinthProject project = projects.project(query);
 
-            ModrinthProject project = projects.project(query);
-
-            if (project == null) {
-                send(viewer, Outcomes.unknownPlugin(query));
-                return;
-            }
-
-            TrackedPlugin tracked = server.plugin(project.id());
-            InstalledJar untracked = tracked == null ? server.untracked(project.id()) : null;
-
-            if (untracked != null) {
-                send(viewer, Outcomes.installedUntracked(project.title(), untracked.fileName()));
-                return;
-            }
-
-            if (tracked != null && named == null) {
-                send(viewer, Outcomes.alreadyInstalled(tracked));
-                return;
-            }
-
-            if (tracked != null && tracked.isPinned()) {
-                send(viewer, Outcomes.stillHeld(tracked.displayName()));
-                return;
-            }
-
-            ModrinthVersion version = lookup.build(project, named, incompatible);
-
-            if (version == null) {
-                send(viewer, named == null
-                        ? Outcomes.noBuild(project.title())
-                        : Outcomes.noVersion(project.title(), named));
-                return;
-            }
-
-            String notFor = runsHere(version) ? null : server.target().gameVersion();
-
-            ReleaseChannel follow = version.versionType() == null
-                    ? server.defaultChannel() : version.versionType();
-
-            DependencyResolver.Resolution resolution = projects.dependenciesOf(version);
-            String here = new Screen.ChangeScreen("install", project.slug(), version.id()).token();
-
-            boolean asks = tracked != null || notFor != null || needsAnswer(resolution)
-                    || Press.redrawing(data, here);
-
-            if (asks && !confirmations.confirmed(viewer, "install:" + project.id() + ":" + version.id(), data)) {
-
-                Change change = tracked == null ? Change.INSTALL
-                        : isOlder(version, tracked) ? Change.ROLL_BACK : Change.SWITCH;
-
-                screens.showChange(viewer, change, project, tracked, version, notFor, resolution, data, here,
-                        "/catalog install " + project.slug() + " " + version.id()
-                                + (notFor != null ? " --incompatible" : ""));
-                return;
-            }
-
-            List<Installer.Pending> needed = Press.alone(data)
-                    ? List.of() : pendingFor(resolution.missing(), project);
-
-            if (tracked != null) {
-
-                if (!needed.isEmpty()) {
-                    server.install(needed, viewer.name());
-                }
-
-                boolean rollback = isOlder(version, tracked);
-
-                server.setChannel(tracked, follow, viewer.name());
-                server.stage(tracked, version, rollback ? Event.ROLLED_BACK : Event.SWITCHED,
-                        viewer.name());
-
-                redraw.screen(viewer, Press.screenOf(data));
-                send(viewer, Outcomes.staged(tracked.displayName(), version.versionNumber()));
-
-                // Keeps the next check from downloading the newer build again.
-                if (rollback && tracked.autoUpdate()) {
-                    server.setAutoUpdate(tracked, false, viewer.name());
-                    send(viewer, Outcomes.autoUpdateTurnedOff(tracked.versionNumber(), Format.key(tracked)));
-                }
-
-                return;
-            }
-
-            List<Installer.Pending> pending = new ArrayList<>(needed);
-            pending.add(new Installer.Pending(project, version, follow, true, null));
-            server.install(pending, viewer.name());
-
-            redraw.screen(viewer, Press.screenOf(data));
-            send(viewer, pending.size() == 1
-                    ? Outcomes.installed(project.title(), version.versionNumber())
-                    : Outcomes.installedWith(project.title(), version.versionNumber(),
-                            needed.stream().map(one -> one.project().title()).toList()));
-
-        } catch (Exception e) {
-            send(viewer, Outcomes.failed(Errors.rootMessage(e)));
+        if (project == null) {
+            send(viewer, Outcomes.unknownPlugin(query));
+            return;
         }
+
+        TrackedPlugin tracked = server.plugin(project.id());
+        InstalledJar untracked = tracked == null ? server.untracked(project.id()) : null;
+
+        if (untracked != null) {
+            send(viewer, Outcomes.installedUntracked(project.title(), untracked.fileName(), name));
+            return;
+        }
+
+        if (tracked != null && named == null) {
+            send(viewer, Outcomes.alreadyInstalled(tracked, name));
+            return;
+        }
+
+        if (tracked != null && tracked.isPinned()) {
+            send(viewer, Outcomes.stillHeld(tracked.displayName()));
+            return;
+        }
+
+        ModrinthVersion version = lookup.build(project, named, incompatible);
+
+        if (version == null) {
+            send(viewer, named == null
+                    ? Outcomes.noBuild(project.title())
+                    : Outcomes.noVersion(project.title(), named));
+            return;
+        }
+
+        String notFor = runsHere(version) ? null : server.target().gameVersion();
+
+        ReleaseChannel follow = version.versionType() == null
+                ? server.defaultChannel() : version.versionType();
+
+        DependencyResolver.Resolution resolution = projects.dependenciesOf(version);
+        String here = new Screen.ChangeScreen("install", project.slug(), version.id()).token();
+
+        boolean asks = tracked != null || notFor != null || needsAnswer(resolution)
+                || Press.redrawing(data, here);
+
+        String command = Widgets.on("/catalog install " + project.slug() + " " + version.id()
+                + (notFor != null ? " --incompatible" : ""), name);
+
+        if (asks && !confirmations.confirmed(viewer, command, data)) {
+
+            Change change = tracked == null ? Change.INSTALL
+                    : isOlder(version, tracked) ? Change.ROLL_BACK : Change.SWITCH;
+
+            screens.showChange(viewer, change, project, tracked, version, notFor, resolution, data, here,
+                    command);
+            return;
+        }
+
+        List<Installer.Pending> needed = Press.alone(data)
+                ? List.of() : pendingFor(resolution.missing(), project);
+
+        if (tracked != null) {
+
+            if (!needed.isEmpty()) {
+                server.install(needed, viewer.name());
+            }
+
+            boolean rollback = isOlder(version, tracked);
+
+            server.setChannel(tracked, follow, viewer.name());
+            server.stage(tracked, version, rollback ? Event.ROLLED_BACK : Event.SWITCHED,
+                    viewer.name());
+
+            List<Component> outcomes = new ArrayList<>();
+            outcomes.add(Outcomes.staged(tracked.displayName(), version.versionNumber()));
+
+            // Keeps the next check from downloading the newer build again.
+            if (rollback && tracked.autoUpdate()) {
+                server.setAutoUpdate(tracked, false, viewer.name());
+                outcomes.add(Outcomes.autoUpdateTurnedOff(tracked.versionNumber(), Format.key(tracked), name));
+            }
+
+            redraw.then(viewer, data, outcomes);
+            return;
+        }
+
+        List<Installer.Pending> pending = new ArrayList<>(needed);
+        pending.add(new Installer.Pending(project, version, follow, true, null));
+        server.install(pending, viewer.name());
+
+        redraw.then(viewer, data, pending.size() == 1
+                ? Outcomes.installed(project.title(), version.versionNumber())
+                : Outcomes.installedWith(project.title(), version.versionNumber(),
+                        needed.stream().map(one -> one.project().title()).toList()));
     }
 
     /**
@@ -189,100 +191,90 @@ public final class Installs {
      */
     public void runUpdate(Viewer viewer, TrackedPlugin tracked, String data) {
 
-        try {
+        UpdateCandidate candidate = candidateFor(tracked);
 
-            UpdateCandidate candidate = candidateFor(tracked);
+        if (candidate == null) {
+            send(viewer, Outcomes.noUpdate(tracked.displayName()));
+            return;
+        }
 
-            if (candidate == null) {
-                send(viewer, Outcomes.noUpdate(tracked.displayName()));
+        ModrinthProject project = projects.project(tracked.projectId());
+        DependencyResolver.Resolution resolution = projects.dependenciesOf(candidate.version());
+
+        // Asks when the new build has missing requirements.
+        if (project != null) {
+
+            String here = new Screen.ChangeScreen("update", project.slug(), null).token();
+            String command = Widgets.on("/catalog update " + project.slug(), name);
+
+            if ((needsAnswer(resolution) || Press.redrawing(data, here)) && !confirmations.confirmed(viewer,
+                    command + " " + candidate.version().id(), data)) {
+
+                screens.showChange(viewer, Change.UPDATE, project, tracked, candidate.version(), null,
+                        resolution, data, here, command);
                 return;
             }
-
-            ModrinthProject project = projects.project(tracked.projectId());
-            DependencyResolver.Resolution resolution = projects.dependenciesOf(candidate.version());
-
-            // Asks when the new build has missing requirements.
-            if (project != null) {
-
-                String here = new Screen.ChangeScreen("update", project.slug(), null).token();
-
-                if ((needsAnswer(resolution) || Press.redrawing(data, here)) && !confirmations.confirmed(viewer,
-                        "update:" + project.id() + ":" + candidate.version().id(), data)) {
-
-                    screens.showChange(viewer, Change.UPDATE, project, tracked, candidate.version(), null,
-                            resolution, data, here,
-                            "/catalog update " + project.slug());
-                    return;
-                }
-            }
-
-            if (!Press.alone(data) && !resolution.missing().isEmpty()) {
-                server.install(pendingFor(resolution.missing(), project), viewer.name());
-            }
-
-            server.stage(candidate.plugin(), candidate.version(), Event.UPDATE_STAGED, viewer.name());
-
-            redraw.screen(viewer, Press.screenOf(data));
-            send(viewer, Outcomes.staged(tracked.displayName(), candidate.to()));
-
-        } catch (Exception e) {
-            send(viewer, Outcomes.failed(Errors.rootMessage(e)));
         }
+
+        if (!Press.alone(data) && !resolution.missing().isEmpty()) {
+            server.install(pendingFor(resolution.missing(), project), viewer.name());
+        }
+
+        server.stage(candidate.plugin(), candidate.version(), Event.UPDATE_STAGED, viewer.name());
+
+        redraw.then(viewer, data, Outcomes.staged(tracked.displayName(), candidate.to()));
     }
 
+    /**
+     * Downloads every open update.
+     *
+     * @param data what the button carried, or null when the command was typed
+     */
     public void updateAll(Viewer viewer, String data) {
 
-        chat.runAsync(viewer, () -> {
+        server.refreshUpdates();
+        Collection<UpdateCandidate> candidates = server.updates().values();
+
+        if (candidates.isEmpty()) {
+            send(viewer, Outcomes.upToDate());
+            return;
+        }
+
+        int staged = 0;
+        List<Component> failures = new ArrayList<>();
+
+        for (UpdateCandidate candidate : candidates) {
 
             try {
 
-                server.refreshUpdates();
-                Collection<UpdateCandidate> candidates = server.updates().values();
+                List<DependencyResolver.Requirement> missing = projects.missingFor(candidate.version());
 
-                if (candidates.isEmpty()) {
-                    send(viewer, Outcomes.upToDate());
-                    return;
+                if (!missing.isEmpty()) {
+                    failures.add(Outcomes.needsDependencies(candidate.plugin().displayName(), missing.size()));
+                    continue;
                 }
 
-                int staged = 0;
-                List<Component> failures = new ArrayList<>();
+                server.stage(candidate.plugin(), candidate.version(), Event.UPDATE_STAGED, viewer.name());
+                staged++;
 
-                for (UpdateCandidate candidate : candidates) {
-
-                    try {
-
-                        List<DependencyResolver.Requirement> missing =
-                                projects.missingFor(candidate.version());
-
-                        if (!missing.isEmpty()) {
-                            failures.add(Outcomes.needsDependencies(
-                                    candidate.plugin().displayName(), missing.size()));
-                            continue;
-                        }
-
-                        server.stage(candidate.plugin(), candidate.version(), Event.UPDATE_STAGED, viewer.name());
-                        staged++;
-                    } catch (Exception e) {
-                        // One failure does not stop the rest. Its reason is sent after the list.
-                        failures.add(Outcomes.stageFailed(candidate.plugin().displayName(),
-                                Errors.rootMessage(e)));
-                    }
-                }
-
-                redraw.screen(viewer, Press.screenOf(data));
-
-                if (staged > 0) {
-                    send(viewer, Outcomes.stagedAll(staged));
-                }
-
-                for (Component failure : failures) {
-                    send(viewer, failure);
-                }
-
+            } catch (NetworkException e) {
+                // The server would not answer the rest either.
+                failures.add(Outcomes.failed(Errors.rootMessage(e)));
+                break;
             } catch (Exception e) {
-                send(viewer, Outcomes.failed(Errors.rootMessage(e)));
+                // One failure does not stop the rest. Its reason is sent after the list.
+                failures.add(Outcomes.stageFailed(candidate.plugin().displayName(), Errors.rootMessage(e)));
             }
-        });
+        }
+
+        List<Component> outcomes = new ArrayList<>();
+
+        if (staged > 0) {
+            outcomes.add(Outcomes.stagedAll(staged));
+        }
+
+        outcomes.addAll(failures);
+        redraw.then(viewer, data, outcomes);
     }
 
     /**

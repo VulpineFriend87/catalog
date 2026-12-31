@@ -26,10 +26,11 @@ public final class Outcomes {
      *
      * @param from the build rolled back from
      * @param key  what the settings command takes
+     * @param server the server the plugin is on, or null for this one
      */
-    public static Component autoUpdateTurnedOff(String from, String key) {
+    public static Component autoUpdateTurnedOff(String from, String key, String server) {
 
-        String command = "/catalog settings " + key;
+        String command = on("/catalog settings " + key, server);
 
         Component info = Component.text(
                 "Turned off by the rollback, so " + from + " is not downloaded again", TEXT);
@@ -53,19 +54,25 @@ public final class Outcomes {
                 .build();
     }
 
-    public static Component installedUntracked(String name, String fileName) {
+    /**
+     * @param server the server it is on, or null for this one
+     */
+    public static Component installedUntracked(String name, String fileName, String server) {
         return line()
                 .append(Component.text(name, TEXT))
                 .append(Component.text(" is installed, untracked  ", MUTED))
-                .append(button("Track", "/catalog track " + quoted(fileName), BRAND, "Track " + name))
+                .append(button("Track", on("/catalog track " + quoted(fileName), server), BRAND, "Track " + name))
                 .build();
     }
 
-    public static Component alreadyInstalled(TrackedPlugin plugin) {
+    /**
+     * @param server the server it is on, or null for this one
+     */
+    public static Component alreadyInstalled(TrackedPlugin plugin, String server) {
         return line()
                 .append(Component.text(plugin.displayName(), TEXT))
                 .append(Component.text(" is already installed  ", MUTED))
-                .append(button("Versions", "/catalog versions " + key(plugin), BRAND,
+                .append(button("Versions", on("/catalog versions " + key(plugin), server), BRAND,
                         "Pick a different build to switch to"))
                 .build();
     }
@@ -103,8 +110,10 @@ public final class Outcomes {
 
     /**
      * @param loaded false for a fresh install the server has not loaded yet
+     * @param server the server it was on, or null for this one
      */
-    public static Component removed(String name, boolean loaded, TrashEntry entry, String from) {
+    public static Component removed(String name, boolean loaded, TrashEntry entry, String from,
+                                    String server) {
 
         TextComponent.Builder out = line()
                 .append(Component.text(name, TEXT))
@@ -112,7 +121,7 @@ public final class Outcomes {
                         MUTED));
 
         if (entry != null) {
-            out.append(Component.space()).append(button("Undo", TrashPage.restoreCommand(entry, from, null), BRAND,
+            out.append(Component.space()).append(button("Undo", TrashPage.restoreCommand(entry, from, server), BRAND,
                     "Put " + name + " back"));
         }
 
@@ -227,6 +236,13 @@ public final class Outcomes {
                 .build();
     }
 
+    public static Component offlineServer(String name) {
+        return line()
+                .append(Component.text(name, TEXT))
+                .append(Component.text(" is offline", MUTED))
+                .build();
+    }
+
     public static Component unknownServer(String name) {
         return line()
                 .append(Component.text(name, TEXT))
@@ -245,8 +261,11 @@ public final class Outcomes {
                 .build();
     }
 
-    public static Component stillWaiting() {
-        return Component.text("Still waiting for Modrinth", MUTED);
+    /**
+     * @param who Modrinth or the server that was asked
+     */
+    public static Component stillWaiting(String who) {
+        return Component.text("Still waiting for " + who, MUTED);
     }
 
     public static Component unknownKind(String typed) {

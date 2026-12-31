@@ -1,5 +1,6 @@
 package top.vulpine.catalog.platform;
 
+import top.vulpine.catalog.update.model.ServerPlatform;
 import top.vulpine.catalog.update.model.ServerTarget;
 
 import java.nio.file.Path;
@@ -29,7 +30,7 @@ public final class FakePlatform implements Platform {
 
     @Override
     public ServerTarget target() {
-        return ServerTarget.builder().gameVersion("1.21.4").javaVersion(21).build();
+        return ServerTarget.builder().platform(ServerPlatform.PAPER).gameVersion("1.21.4").javaVersion(21).build();
     }
 
     @Override

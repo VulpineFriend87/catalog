@@ -7,10 +7,13 @@ import top.vulpine.catalog.command.screen.Outcomes;
 import top.vulpine.catalog.modrinth.Projects;
 import top.vulpine.catalog.network.model.Peer;
 import top.vulpine.catalog.platform.Viewer;
+import top.vulpine.catalog.server.RemoteServer;
+import top.vulpine.catalog.server.Server;
 import top.vulpine.catalog.server.ServerState;
+import top.vulpine.catalog.tracking.model.TrackedPlugin;
 
-import java.time.Instant;
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import static top.vulpine.catalog.command.service.Chat.send;
@@ -32,7 +35,7 @@ public final class Scopes {
         this.catalog = catalog;
         this.chat = chat;
         this.confirmations = confirmations;
-        this.here = scope(null, null, catalog.getLocal(), catalog.getProjects());
+        this.here = new Scope(catalog, confirmations, null, null, catalog.getLocal(), catalog.getProjects());
     }
 
     /**
@@ -49,7 +52,7 @@ public final class Scopes {
 
         chat.runAsync(caller.viewer(), () -> {
 
-            Scope scope = caller.server() == null ? here : open(caller.viewer(), caller.server());
+            Scope scope = open(caller);
 
             if (scope != null) {
                 work.accept(scope);
@@ -58,13 +61,69 @@ public final class Scopes {
     }
 
     /**
-     * A server on the network as it last published itself. Tells the viewer when it cannot be opened.
+     * Runs a command that changes the server it is about. An offline server is refused. Tells the
+     * viewer when the work fails.
+     */
+    public void act(Caller caller, Consumer<Scope> work) {
+
+        Viewer viewer = caller.viewer();
+        String server = caller.server();
+
+        chat.runAsync(viewer, Outcomes.stillWaiting(server == null ? "Modrinth" : server), () -> {
+
+            Scope scope = open(caller);
+
+            if (scope == null) {
+                return;
+            }
+
+            if (scope.lastSeen() != null) {
+                send(viewer, Outcomes.offlineServer(server));
+                return;
+            }
+
+            try {
+                work.accept(scope);
+            } catch (Exception e) {
+                send(viewer, Outcomes.failed(Errors.rootMessage(e)));
+            }
+        });
+    }
+
+    /**
+     * Runs {@link #act} on one of the server's managed plugins. Tells the viewer when there is no
+     * such plugin.
+     */
+    public void act(Caller caller, String query, BiConsumer<Scope, TrackedPlugin> work) {
+
+        act(caller, scope -> {
+
+            TrackedPlugin tracked = scope.lookup().resolve(query);
+
+            if (tracked == null) {
+                send(caller.viewer(), Outcomes.unknownPlugin(query));
+                return;
+            }
+
+            work.accept(scope, tracked);
+        });
+    }
+
+    /**
+     * The server a command is about. Tells the viewer when it cannot be opened.
      *
      * <p>Blocks, so it must be called off the main thread.</p>
      *
      * @return the server, or null when it cannot be opened
      */
-    private Scope open(Viewer viewer, String name) {
+    private Scope open(Caller caller) {
+
+        Viewer viewer = caller.viewer();
+        String name = caller.server();
+
+        if (name == null) {
+            return here;
+        }
 
         List<Peer> peers;
 
@@ -87,21 +146,25 @@ public final class Scopes {
             return null;
         }
 
-        ServerState state = peer.state();
+        Server server = new RemoteServer(peer.state(), () -> published(peer),
+                action -> catalog.ask(name, action));
 
-        return scope(name, peer.online() ? null : peer.inventory().publishedAt(), state,
-                new Projects(catalog.getModrinth(), state::target, state::plugin));
+        return new Scope(catalog, confirmations, name, peer.online() ? null : peer.inventory().publishedAt(),
+                server, new Projects(catalog.getModrinth(), server::target, server::plugin));
     }
 
     /**
-     * @param lastSeen when an offline server last published itself, or null while it is online
+     * What a server holds now. What it held before when it cannot be read any more.
      */
-    private Scope scope(String server, Instant lastSeen, ServerState state, Projects projects) {
+    private ServerState published(Peer before) {
 
-        Lookup lookup = new Lookup(state, projects, catalog.getModrinth());
-
-        return new Scope(server, state, projects, lookup,
-                new Screens(catalog, server, lastSeen, state, projects, chat, confirmations, lookup));
+        try {
+            return catalog.peers().stream()
+                    .filter(peer -> peer.name().equals(before.name()) && peer.state() != null)
+                    .findFirst().orElse(before).state();
+        } catch (RuntimeException e) {
+            return before.state();
+        }
     }
 
 }

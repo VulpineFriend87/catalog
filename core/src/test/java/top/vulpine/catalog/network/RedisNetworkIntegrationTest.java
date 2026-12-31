@@ -10,9 +10,14 @@ import redis.clients.jedis.HostAndPort;
 import redis.clients.jedis.RedisClient;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -65,7 +70,7 @@ class RedisNetworkIntegrationTest {
                 .hostAndPort(new HostAndPort(address().host(), address().port()))
                 .clientConfig(config.build())
                 .build()) {
-            redis.del("catalog:alive:" + SERVER, "catalog:server:" + SERVER);
+            redis.del("catalog:alive:" + SERVER, "catalog:server:" + SERVER, "catalog:mailbox:" + SERVER);
             redis.srem("catalog:servers", SERVER);
         }
     }
@@ -78,6 +83,39 @@ class RedisNetworkIntegrationTest {
         int colon = address.lastIndexOf(':');
         return new RedisNetwork.Address(address.substring(0, colon),
                 Integer.parseInt(address.substring(colon + 1)), "", password, 0, false);
+    }
+
+    @Test
+    @DisplayName("a mailbox gives each message once in order and only the new ones")
+    void mailbox() throws InterruptedException {
+
+        network.send(SERVER, "before").toCompletableFuture().join();
+
+        BlockingQueue<String> read = new LinkedBlockingQueue<>();
+        network.receive(SERVER, read::add).toCompletableFuture().join();
+
+        network.send(SERVER, "one").toCompletableFuture().join();
+        network.send(SERVER, "two").toCompletableFuture().join();
+        assertEquals("one", read.poll(5, TimeUnit.SECONDS));
+        assertEquals("two", read.poll(5, TimeUnit.SECONDS));
+
+        // Longer than one read waits.
+        assertNull(read.poll(12, TimeUnit.SECONDS));
+
+        network.send(SERVER, "three").toCompletableFuture().join();
+        assertEquals("three", read.poll(2, TimeUnit.SECONDS));
+    }
+
+    @Test
+    @DisplayName("every server reads the same clock")
+    void time() {
+
+        Instant first = network.time().toCompletableFuture().join();
+        Instant second = network.time().toCompletableFuture().join();
+
+        assertFalse(second.isBefore(first));
+        assertTrue(Duration.between(first, second).compareTo(Duration.ofSeconds(5)) < 0);
+        assertTrue(Duration.between(first, Instant.now()).abs().compareTo(Duration.ofDays(1)) < 0);
     }
 
     @Test

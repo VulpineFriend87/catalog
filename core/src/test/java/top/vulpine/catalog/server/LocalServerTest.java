@@ -3,11 +3,16 @@ package top.vulpine.catalog.server;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 import top.vulpine.catalog.config.Config;
+import top.vulpine.catalog.history.Event;
 import top.vulpine.catalog.history.History;
 import top.vulpine.catalog.install.InstallException;
 import top.vulpine.catalog.install.Installer;
+import top.vulpine.catalog.json.Json;
+import top.vulpine.catalog.modrinth.model.ModrinthProject;
+import top.vulpine.catalog.modrinth.model.ModrinthVersion;
 import top.vulpine.catalog.modrinth.model.ReleaseChannel;
 import top.vulpine.catalog.platform.ExitTasks;
 import top.vulpine.catalog.platform.FakePlatform;
@@ -31,7 +36,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -122,6 +126,44 @@ class LocalServerTest {
     }
 
     @Test
+    @DisplayName("refuses what somebody else changed in the meantime")
+    void changedMeanwhile() {
+
+        ModrinthVersion version = Json.gson().fromJson("{\"id\": \"v2\"}", ModrinthVersion.class);
+        ModrinthProject project = Json.gson().fromJson("{\"id\": \"P7dR8mSH\", \"title\": \"LuckPerms\"}",
+                ModrinthProject.class);
+
+        assertEquals("LuckPerms is already installed.", refused(() -> server.install(List.of(
+                new Installer.Pending(project, version, ReleaseChannel.RELEASE, true, null)), "vulpine")));
+
+        server.setHeld(plugin, true, "vulpine");
+        assertEquals("LuckPerms is held at its current version.",
+                refused(() -> server.stage(plugin, version, Event.UPDATE_STAGED, "vulpine")));
+
+        server.uninstall(plugin, "vulpine");
+        assertEquals("It is not installed any more.", refused(() -> server.setHeld(plugin, false, "vulpine")));
+        assertEquals("It is not installed any more.", refused(() -> server.uninstall(plugin, "vulpine")));
+        assertEquals(1, server.trash().size());
+    }
+
+    private static String refused(Executable action) {
+        return assertThrows(InstallException.class, action).getMessage();
+    }
+
+    @Test
+    @DisplayName("a dependency that is already there is left alone")
+    void dependencyThere() {
+
+        ModrinthProject project = Json.gson().fromJson("{\"id\": \"P7dR8mSH\"}", ModrinthProject.class);
+
+        server.install(List.of(new Installer.Pending(project, null, ReleaseChannel.RELEASE, false, "Vault")),
+                "vulpine");
+
+        assertEquals(List.of(plugin), server.plugins());
+        assertEquals(List.of(), server.history());
+    }
+
+    @Test
     @DisplayName("a removed plugin goes to the trash and comes back")
     void uninstallAndRestore() {
 
@@ -131,7 +173,7 @@ class LocalServerTest {
         assertEquals(1, server.trash().size());
         assertFalse(Files.exists(directory.resolve(JAR)));
 
-        assertNotNull(server.restore(server.trash().get(0), "vulpine"));
+        assertTrue(server.restore(server.trash().get(0), "vulpine"));
 
         assertEquals(1, server.plugins().size());
         assertTrue(server.trash().isEmpty());

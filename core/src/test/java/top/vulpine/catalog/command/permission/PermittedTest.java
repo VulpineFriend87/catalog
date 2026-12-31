@@ -48,7 +48,7 @@ class PermittedTest {
     @DisplayName("a row the viewer cannot act on keeps its text, loses its click and the action")
     void rowLosesClick() {
 
-        Component row = Outcomes.autoUpdateTurnedOff("5.5.72", "luckperms");
+        Component row = Outcomes.autoUpdateTurnedOff("5.5.72", "luckperms", null);
         Component permitted = Permitted.filter(row, command -> !command.contains("settings"));
 
         assertEquals("Auto-update was turned off",
@@ -62,7 +62,7 @@ class PermittedTest {
     @DisplayName("a row the viewer can act on is left alone")
     void rowKeepsClick() {
 
-        Component row = Outcomes.autoUpdateTurnedOff("5.5.72", "luckperms");
+        Component row = Outcomes.autoUpdateTurnedOff("5.5.72", "luckperms", null);
 
         assertEquals(row, Permitted.filter(row, command -> true));
     }

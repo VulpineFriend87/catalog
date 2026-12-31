@@ -7,22 +7,16 @@ import revxrsal.commands.annotation.Named;
 import revxrsal.commands.annotation.Subcommand;
 import revxrsal.commands.annotation.SuggestWith;
 import revxrsal.commands.orphan.OrphanCommand;
-import top.vulpine.catalog.Errors;
 import top.vulpine.catalog.command.argument.Caller;
 import top.vulpine.catalog.command.argument.Suggestions;
 import top.vulpine.catalog.command.navigation.ClickContext;
-import top.vulpine.catalog.command.navigation.Press;
 import top.vulpine.catalog.command.permission.RequiresPermission;
 import top.vulpine.catalog.command.screen.Outcomes;
 import top.vulpine.catalog.command.screen.TrashPage;
-import top.vulpine.catalog.command.service.Chat;
 import top.vulpine.catalog.command.service.Confirmations;
-import top.vulpine.catalog.command.service.Lookup;
-import top.vulpine.catalog.command.service.Redraw;
+import top.vulpine.catalog.command.service.Scope;
 import top.vulpine.catalog.command.service.Scopes;
 import top.vulpine.catalog.platform.Viewer;
-import top.vulpine.catalog.server.Server;
-import top.vulpine.catalog.tracking.model.TrackedPlugin;
 import top.vulpine.catalog.trash.model.TrashEntry;
 
 import static top.vulpine.catalog.command.service.Chat.send;
@@ -32,29 +26,16 @@ import static top.vulpine.catalog.command.service.Chat.send;
  */
 public final class TrashCommand implements OrphanCommand {
 
-    private final Server server;
-
     private final ClickContext context;
-
-    private final Chat chat;
 
     private final Confirmations confirmations;
 
-    private final Lookup lookup;
-
     private final Scopes scopes;
 
-    private final Redraw redraw;
-
-    public TrashCommand(Server server, ClickContext context, Chat chat, Confirmations confirmations, Lookup lookup,
-                        Scopes scopes, Redraw redraw) {
-        this.server = server;
+    public TrashCommand(ClickContext context, Confirmations confirmations, Scopes scopes) {
         this.context = context;
-        this.chat = chat;
         this.confirmations = confirmations;
-        this.lookup = lookup;
         this.scopes = scopes;
-        this.redraw = redraw;
     }
 
     @Subcommand({"trash", "on <server> trash"})
@@ -68,101 +49,76 @@ public final class TrashCommand implements OrphanCommand {
     /**
      * Restores a trashed plugin.
      */
-    @Subcommand("trash restore")
+    @Subcommand({"trash restore", "on <server> trash restore"})
     @Description("Put a removed plugin back")
-    @RequiresPermission("command.trash")
-    public void restore(Viewer viewer,
+    @RequiresPermission(value = "command.trash", acts = true)
+    public void restore(Caller caller,
                         @Named("removal") @SuggestWith(Suggestions.Trashed.class) String query) {
 
+        Viewer viewer = caller.viewer();
         String data = context.take(viewer);
 
-        chat.runAsync(viewer, () -> {
+        scopes.act(caller, scope -> {
 
-            try {
+            TrashEntry entry = scope.lookup().resolveTrashed(query);
 
-                TrashEntry entry = lookup.resolveTrashed(query);
-
-                if (entry == null) {
-                    send(viewer, Outcomes.nothingToRestore());
-                    return;
-                }
-
-                TrackedPlugin tracked = server.restore(entry, viewer.name());
-
-                redraw.screen(viewer, Press.screenOf(data));
-                send(viewer, Outcomes.restored(entry.displayName(), tracked != null));
-
-            } catch (Exception e) {
-                send(viewer, Outcomes.failed(Errors.rootMessage(e)));
+            if (entry == null) {
+                send(viewer, Outcomes.nothingToRestore());
+                return;
             }
+
+            boolean tracked = scope.server().restore(entry, viewer.name());
+            scope.redraw().then(viewer, data, Outcomes.restored(entry.displayName(), tracked));
         });
     }
 
     /**
      * Deletes one trash entry or all of them.
      */
-    @Subcommand("trash delete")
+    @Subcommand({"trash delete", "on <server> trash delete"})
     @Description("Delete a removal permanently")
-    @RequiresPermission("command.trash")
-    public void delete(Viewer viewer,
+    @RequiresPermission(value = "command.trash", acts = true)
+    public void delete(Caller caller,
                        @Named("removal") @SuggestWith(Suggestions.Discardable.class) String query) {
 
+        Viewer viewer = caller.viewer();
         String data = context.take(viewer);
 
         if ("all".equalsIgnoreCase(ClickContext.strip(query).trim())) {
-            emptyTrash(viewer, data);
+            scopes.act(caller, scope -> emptyTrash(viewer, scope, data));
             return;
         }
 
-        chat.runAsync(viewer, () -> {
+        scopes.act(caller, scope -> {
 
-            try {
+            TrashEntry entry = scope.lookup().resolveTrashed(query);
 
-                TrashEntry entry = lookup.resolveTrashed(query);
-
-                if (entry == null) {
-                    send(viewer, Outcomes.nothingToRestore());
-                    return;
-                }
-
-                server.discardTrashed(entry, viewer.name());
-
-                redraw.screen(viewer, Press.screenOf(data));
-                send(viewer, Outcomes.discarded(entry.displayName()));
-
-            } catch (Exception e) {
-                send(viewer, Outcomes.failed(Errors.rootMessage(e)));
+            if (entry == null) {
+                send(viewer, Outcomes.nothingToRestore());
+                return;
             }
+
+            scope.server().discardTrashed(entry, viewer.name());
+            scope.redraw().then(viewer, data, Outcomes.discarded(entry.displayName()));
         });
     }
 
-    private void emptyTrash(Viewer viewer, String data) {
+    private void emptyTrash(Viewer viewer, Scope scope, String data) {
 
-        chat.runAsync(viewer, () -> {
+        int waiting = scope.server().trash().size();
 
-            try {
+        if (waiting == 0) {
+            send(viewer, Outcomes.trashAlreadyEmpty());
+            return;
+        }
 
-                int waiting = server.trash().size();
+        if (!confirmations.confirmed(viewer, scope.on("/catalog trash delete all"), data)) {
+            send(viewer, TrashPage.confirmEmpty(waiting, scope.name()));
+            return;
+        }
 
-                if (waiting == 0) {
-                    send(viewer, Outcomes.trashAlreadyEmpty());
-                    return;
-                }
-
-                if (!confirmations.confirmed(viewer, "empty", data)) {
-                    send(viewer, TrashPage.confirmEmpty(waiting));
-                    return;
-                }
-
-                int deleted = server.emptyTrash(viewer.name());
-
-                redraw.screen(viewer, Press.screenOf(data));
-                send(viewer, Outcomes.emptied(deleted));
-
-            } catch (Exception e) {
-                send(viewer, Outcomes.failed(Errors.rootMessage(e)));
-            }
-        });
+        int deleted = scope.server().emptyTrash(viewer.name());
+        scope.redraw().then(viewer, data, Outcomes.emptied(deleted));
     }
 
 }

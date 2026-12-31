@@ -58,13 +58,13 @@ class ServersPageTest {
      */
     private static String shown(ModrinthProject project, List<Peer> peers) {
         return ServersPage.servers(project, peers, "lobby", peers.get(1).state(), null, 1).stream()
-                .map(line -> Commands.PERMISSIONS.shown(new EveryNode(), line))
+                .map(line -> Commands.PERMISSIONS.shown(new EveryNode(), line, ServersPage.offered(peers)))
                 .map(PlainTextComponentSerializer.plainText()::serialize)
                 .collect(Collectors.joining("\n"));
     }
 
     @Test
-    @DisplayName("lists every server and only offers what runs there")
+    @DisplayName("lists every server and offers no actions on an offline one")
     void rows() {
 
         String shown = shown(LUCKPERMS, List.of(peer("creative", false, 1, true), peer("lobby", true, 1, true),
@@ -78,7 +78,8 @@ class ServersPageTest {
                   ✔ creative  offline [/catalog on creative versions luckperms] \
                 [/catalog on creative settings luckperms]
                      newer not compatible
-                     survival [/catalog on survival versions luckperms]
+                     survival [/catalog on survival install luckperms] \
+                [/catalog on survival versions luckperms]
 
                   [/catalog info luckperms]""", shown);
     }

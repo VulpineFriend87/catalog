@@ -71,7 +71,7 @@ public final class VersionsCommand implements OrphanCommand {
 
         scopes.run(caller, scope -> {
 
-            ServerState server = scope.state();
+            ServerState server = scope.server();
             Projects projects = scope.projects();
 
             try {
@@ -94,13 +94,13 @@ public final class VersionsCommand implements OrphanCommand {
                 if (all) {
                     scope.screens().show(viewer, VersionsPage.allVersions(project, builds, installed, untracked,
                             server.target().gameVersion(), catalog.gameVersions(), incompatible, page,
-                            Press.screenOf(data), scope.server()));
+                            Press.screenOf(data), scope.name()));
                     return;
                 }
 
                 scope.screens().show(viewer, VersionsPage.versions(project, server.target().gameVersion(),
                         catalog.gameVersions(), newestOfEachChannel(builds), installed, untracked, incompatible,
-                        Press.screenOf(data), scope.server()));
+                        Press.screenOf(data), scope.name()));
 
             } catch (Exception e) {
                 send(viewer, Outcomes.unreachable(Errors.rootMessage(e)));

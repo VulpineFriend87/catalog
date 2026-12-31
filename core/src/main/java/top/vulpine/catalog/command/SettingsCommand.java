@@ -13,12 +13,9 @@ import top.vulpine.catalog.command.navigation.ClickContext;
 import top.vulpine.catalog.command.navigation.Press;
 import top.vulpine.catalog.command.permission.RequiresPermission;
 import top.vulpine.catalog.command.screen.Outcomes;
-import top.vulpine.catalog.command.service.Lookup;
-import top.vulpine.catalog.command.service.Redraw;
 import top.vulpine.catalog.command.service.Scopes;
 import top.vulpine.catalog.modrinth.model.ReleaseChannel;
 import top.vulpine.catalog.platform.Viewer;
-import top.vulpine.catalog.server.Server;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
 
 import java.util.Locale;
@@ -30,22 +27,13 @@ import static top.vulpine.catalog.command.service.Chat.send;
  */
 public final class SettingsCommand implements OrphanCommand {
 
-    private final Server server;
-
     private final ClickContext context;
-
-    private final Lookup lookup;
 
     private final Scopes scopes;
 
-    private final Redraw redraw;
-
-    public SettingsCommand(Server server, ClickContext context, Lookup lookup, Scopes scopes, Redraw redraw) {
-        this.server = server;
+    public SettingsCommand(ClickContext context, Scopes scopes) {
         this.context = context;
-        this.lookup = lookup;
         this.scopes = scopes;
-        this.redraw = redraw;
     }
 
     @Subcommand({"settings", "on <server> settings"})
@@ -70,48 +58,44 @@ public final class SettingsCommand implements OrphanCommand {
         });
     }
 
-    @Subcommand("auto")
+    @Subcommand({"auto", "on <server> auto"})
     @Description("Whether a plugin updates itself automatically")
-    @RequiresPermission("command.settings")
-    public void auto(Viewer viewer,
+    @RequiresPermission(value = "command.settings", acts = true)
+    public void auto(Caller caller,
                      @Named("plugin") @Single @SuggestWith(Suggestions.Tracked.class) String query,
                      @Named("state") Toggle state) {
 
-        TrackedPlugin tracked = lookup.resolve(query);
+        Viewer viewer = caller.viewer();
+        String data = context.take(viewer);
 
-        if (tracked == null) {
-            send(viewer, Outcomes.unknownPlugin(query));
-            return;
-        }
-
-        server.setAutoUpdate(tracked, state.on(), viewer.name());
-        redraw.then(viewer, context.take(viewer), Outcomes.autoSet(tracked.displayName(), state.on()));
+        scopes.act(caller, query, (scope, tracked) -> {
+            scope.server().setAutoUpdate(tracked, state.on(), viewer.name());
+            scope.redraw().then(viewer, data, Outcomes.autoSet(tracked.displayName(), state.on()));
+        });
     }
 
-    @Subcommand("soak")
+    @Subcommand({"soak", "on <server> soak"})
     @Description("How long a build must be public before this plugin automatically installs it")
-    @RequiresPermission("command.settings")
-    public void soak(Viewer viewer,
+    @RequiresPermission(value = "command.settings", acts = true)
+    public void soak(Caller caller,
                      @Named("plugin") @Single @SuggestWith(Suggestions.Tracked.class) String query,
                      @Named("window") String window) {
 
-        TrackedPlugin tracked = lookup.resolve(query);
-
-        if (tracked == null) {
-            send(viewer, Outcomes.unknownPlugin(query));
-            return;
-        }
-
+        Viewer viewer = caller.viewer();
+        String data = context.take(viewer);
         Integer minutes = parseSoak(window);
 
-        if (minutes == null) {
-            send(viewer, Outcomes.badSoak());
-            return;
-        }
+        scopes.act(caller, query, (scope, tracked) -> {
 
-        server.setSoak(tracked, minutes, viewer.name());
-        redraw.then(viewer, context.take(viewer), Outcomes.soakSet(tracked.displayName(), minutes,
-                server.defaultSoakMinutes()));
+            if (minutes == null) {
+                send(viewer, Outcomes.badSoak());
+                return;
+            }
+
+            scope.server().setSoak(tracked, minutes, viewer.name());
+            scope.redraw().then(viewer, data, Outcomes.soakSet(tracked.displayName(), minutes,
+                    scope.server().defaultSoakMinutes()));
+        });
     }
 
     /**
@@ -142,51 +126,47 @@ public final class SettingsCommand implements OrphanCommand {
         }
     }
 
-    @Subcommand("channel")
+    @Subcommand({"channel", "on <server> channel"})
     @Description("Which builds a plugin should follow")
-    @RequiresPermission("command.channel")
-    public void channel(Viewer viewer,
+    @RequiresPermission(value = "command.channel", acts = true)
+    public void channel(Caller caller,
                         @Named("plugin") @Single @SuggestWith(Suggestions.Tracked.class) String query,
                         @Named("channel") ReleaseChannel channel) {
 
-        TrackedPlugin tracked = lookup.resolve(query);
+        Viewer viewer = caller.viewer();
+        String data = context.take(viewer);
 
-        if (tracked == null) {
-            send(viewer, Outcomes.unknownPlugin(query));
-            return;
-        }
-
-        server.setChannel(tracked, channel, viewer.name());
-        redraw.then(viewer, context.take(viewer), Outcomes.channelSet(tracked.displayName(), channel));
+        scopes.act(caller, query, (scope, tracked) -> {
+            scope.server().setChannel(tracked, channel, viewer.name());
+            scope.redraw().then(viewer, data, Outcomes.channelSet(tracked.displayName(), channel));
+        });
     }
 
-    @Subcommand("hold")
+    @Subcommand({"hold", "on <server> hold"})
     @Description("Freeze a plugin at its installed version")
-    @RequiresPermission("command.hold")
-    public void hold(Viewer viewer,
+    @RequiresPermission(value = "command.hold", acts = true)
+    public void hold(Caller caller,
                      @Named("plugin") @SuggestWith(Suggestions.Holdable.class) String query) {
-        setHeld(viewer, query, true);
+        setHeld(caller, query, true);
     }
 
-    @Subcommand("unhold")
+    @Subcommand({"unhold", "on <server> unhold"})
     @Description("Let a plugin be updated again")
-    @RequiresPermission("command.hold")
-    public void unhold(Viewer viewer,
+    @RequiresPermission(value = "command.hold", acts = true)
+    public void unhold(Caller caller,
                        @Named("plugin") @SuggestWith(Suggestions.Held.class) String query) {
-        setHeld(viewer, query, false);
+        setHeld(caller, query, false);
     }
 
-    private void setHeld(Viewer viewer, String query, boolean held) {
+    private void setHeld(Caller caller, String query, boolean held) {
 
-        TrackedPlugin tracked = lookup.resolve(query);
+        Viewer viewer = caller.viewer();
+        String data = context.take(viewer);
 
-        if (tracked == null) {
-            send(viewer, Outcomes.unknownPlugin(query));
-            return;
-        }
-
-        server.setHeld(tracked, held, viewer.name());
-        redraw.then(viewer, context.take(viewer), Outcomes.held(tracked.displayName(), held));
+        scopes.act(caller, query, (scope, tracked) -> {
+            scope.server().setHeld(tracked, held, viewer.name());
+            scope.redraw().then(viewer, data, Outcomes.held(tracked.displayName(), held));
+        });
     }
 
 }

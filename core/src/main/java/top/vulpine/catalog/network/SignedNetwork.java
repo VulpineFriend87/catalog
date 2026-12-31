@@ -9,23 +9,28 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 /**
- * A {@link Network} whose inventories are signed with a secret every server shares.
+ * A {@link Network} whose inventories and messages are signed with a secret every server shares.
  *
- * <p>A stored inventory starts with its signature on its own line. The signature is an HMAC-SHA256
- * of the server's name and the inventory. Inventories without a valid signature are left out. So
- * are inventories stored under another server's name.</p>
+ * <p>What is stored starts with its signature on its own line. The signature is an HMAC-SHA256 of
+ * where it is stored and the content. Anything without a valid signature is left out. So is
+ * anything stored under another server's name.</p>
  */
 public final class SignedNetwork implements Network {
 
     private static final String ALGORITHM = "HmacSHA256";
+
+    /** Goes before the server's name in the signature of a message. No server name holds a colon. */
+    private static final String MAILBOX = "mailbox:";
 
     private final Network network;
 
@@ -59,7 +64,7 @@ public final class SignedNetwork implements Network {
 
     @Override
     public CompletionStage<Void> publish(String server, String inventory) {
-        return network.publish(server, sign(server, inventory) + "\n" + inventory);
+        return network.publish(server, seal(server, inventory));
     }
 
     @Override
@@ -93,6 +98,32 @@ public final class SignedNetwork implements Network {
     }
 
     @Override
+    public CompletionStage<Void> send(String server, String message) {
+        return network.send(server, seal(MAILBOX + server, message));
+    }
+
+    @Override
+    public CompletionStage<Void> receive(String server, Consumer<String> messages) {
+
+        return network.receive(server, stored -> {
+
+            String message = open(MAILBOX + server, stored);
+
+            if (message == null) {
+                Logger.debug(CatalogAction.NETWORK, "Ignored a message with a wrong signature.");
+                return;
+            }
+
+            messages.accept(message);
+        });
+    }
+
+    @Override
+    public CompletionStage<Instant> time() {
+        return network.time();
+    }
+
+    @Override
     public CompletionStage<Duration> ping() {
         return network.ping();
     }
@@ -102,12 +133,17 @@ public final class SignedNetwork implements Network {
         network.close();
     }
 
+    private String seal(String place, String content) {
+        return sign(place, content) + "\n" + content;
+    }
+
     /**
-     * The inventory inside a stored value.
+     * The content of a stored value.
      *
-     * @return the inventory, or null when the signature does not match
+     * @param place where it was stored
+     * @return the content, or null when the signature does not match
      */
-    String open(String server, String stored) {
+    private String open(String place, String stored) {
 
         int split = stored.indexOf('\n');
 
@@ -115,21 +151,21 @@ public final class SignedNetwork implements Network {
             return null;
         }
 
-        String inventory = stored.substring(split + 1);
-        byte[] expected = sign(server, inventory).getBytes(StandardCharsets.UTF_8);
+        String content = stored.substring(split + 1);
+        byte[] expected = sign(place, content).getBytes(StandardCharsets.UTF_8);
         byte[] given = stored.substring(0, split).getBytes(StandardCharsets.UTF_8);
 
-        return MessageDigest.isEqual(expected, given) ? inventory : null;
+        return MessageDigest.isEqual(expected, given) ? content : null;
     }
 
-    private String sign(String server, String inventory) {
+    private String sign(String place, String content) {
 
         try {
             Mac mac = Mac.getInstance(ALGORITHM);
             mac.init(key);
-            mac.update(server.getBytes(StandardCharsets.UTF_8));
+            mac.update(place.getBytes(StandardCharsets.UTF_8));
             mac.update((byte) '\n');
-            byte[] signature = mac.doFinal(inventory.getBytes(StandardCharsets.UTF_8));
+            byte[] signature = mac.doFinal(content.getBytes(StandardCharsets.UTF_8));
             return Base64.getEncoder().encodeToString(signature);
         } catch (GeneralSecurityException e) {
             // Every JVM ships HmacSHA256.

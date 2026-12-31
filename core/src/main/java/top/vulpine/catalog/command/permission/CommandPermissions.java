@@ -14,6 +14,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 /**
  * The {@link RequiresPermission} node of each command.
@@ -38,10 +40,15 @@ public final class CommandPermissions {
     /** The subcommand paths that also exist after {@link #ON}. */
     private final Set<String> anyServer;
 
-    private CommandPermissions(Set<String> roots, Map<String, String> nodes, Set<String> anyServer) {
+    /** The paths in {@link #nodes} that change the server they are about. */
+    private final Set<String> acting;
+
+    private CommandPermissions(Set<String> roots, Map<String, String> nodes, Set<String> anyServer,
+                               Set<String> acting) {
         this.roots = Set.copyOf(roots);
         this.nodes = Map.copyOf(nodes);
         this.anyServer = Set.copyOf(anyServer);
+        this.acting = Set.copyOf(acting);
     }
 
     /**
@@ -59,6 +66,7 @@ public final class CommandPermissions {
 
         Map<String, String> nodes = new HashMap<>();
         Set<String> anyServer = new HashSet<>();
+        Set<String> acting = new HashSet<>();
 
         for (Class<?> type : commands) {
             for (Method method : type.getDeclaredMethods()) {
@@ -81,12 +89,16 @@ public final class CommandPermissions {
                         anyServer.add(path.substring(ON.length() + 1));
                     } else {
                         nodes.put(path.equals(ON) ? "on" : path, permission.value());
+
+                        if (permission.acts()) {
+                            acting.add(path);
+                        }
                     }
                 }
             }
         }
 
-        return new CommandPermissions(names, nodes, anyServer);
+        return new CommandPermissions(names, nodes, anyServer, acting);
     }
 
     /**
@@ -104,6 +116,34 @@ public final class CommandPermissions {
     public boolean runsOnAnyServer(String command) {
         String path = path(words(command));
         return path != null && anyServer.contains(path);
+    }
+
+    /**
+     * @return whether the command changes the server it is about
+     */
+    public boolean acts(String command) {
+
+        String[] words = words(command);
+        String path = path(serverOf(words) == null ? words : inner(words));
+        return path != null && acting.contains(path);
+    }
+
+    /**
+     * @return the server a command names after {@code on}, or null for none
+     */
+    public static String serverOf(String command) {
+        return serverOf(words(command));
+    }
+
+    private static String serverOf(String[] words) {
+        return words.length > 2 && words[1].equals("on") ? words[2] : null;
+    }
+
+    /**
+     * The command inside {@code /catalog on <server>}.
+     */
+    private static String[] inner(String[] words) {
+        return Stream.concat(Stream.of(words[0]), Arrays.stream(words).skip(3)).toArray(String[]::new);
     }
 
     /**
@@ -126,8 +166,7 @@ public final class CommandPermissions {
             return allowsOn(viewer, words[2], node);
         }
 
-        // The command inside /catalog on <server>.
-        String inner = words[0] + " " + String.join(" ", Arrays.copyOfRange(words, 3, words.length));
+        String inner = String.join(" ", inner(words));
         return runsOnAnyServer(inner) && allowsOn(viewer, words[2], nodeFor(inner));
     }
 
@@ -184,11 +223,13 @@ public final class CommandPermissions {
     /**
      * A screen line as this viewer can use it.
      *
+     * @param offered whether a button's command can run at all
      * @return the line, or null when it held only buttons the viewer cannot use
      */
-    public Component shown(Viewer viewer, Component line) {
+    public Component shown(Viewer viewer, Component line, Predicate<String> offered) {
 
-        Component permitted = Permitted.filter(line, command -> allows(viewer, command));
+        Component permitted = Permitted.filter(line,
+                command -> offered.test(command) && allows(viewer, command));
 
         if (Permitted.isBlank(permitted) && !Permitted.isBlank(line)) {
             return null;

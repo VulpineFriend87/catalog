@@ -25,4 +25,9 @@ public @interface RequiresPermission {
      */
     String value();
 
+    /**
+     * @return whether the command changes the server it is about
+     */
+    boolean acts() default false;
+
 }

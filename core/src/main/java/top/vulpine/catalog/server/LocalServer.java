@@ -28,6 +28,7 @@ import top.vulpine.commons.log.Logger;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -156,14 +157,27 @@ public final class LocalServer implements Server {
 
     @Override
     public void stage(TrackedPlugin plugin, ModrinthVersion version, Event as, String by) {
-        changing(() -> installer.stage(plugin, version, by, as));
+        changing(plugin, current -> {
+
+            if (current.isPinned()) {
+                throw new InstallException(current.displayName() + " is held at its current version.");
+            }
+
+            // Somebody else has just downloaded it.
+            if (current.pendingRestart() && version.id().equals(current.stagedVersionId())
+                    && platform.isStaged(Removals.stagedName(current))) {
+                return;
+            }
+
+            installer.stage(current, version, by, as);
+        });
     }
 
     @Override
     public boolean cancelUpdate(TrackedPlugin plugin, String by) {
 
         try {
-            return installer.cancel(plugin, by);
+            return tracking.change(() -> installer.cancel(installed(plugin), by));
         } catch (TrackingException e) {
             Logger.error(CatalogAction.TRACK, e.getMessage());
             return false;
@@ -174,23 +188,35 @@ public final class LocalServer implements Server {
 
     @Override
     public void install(List<Installer.Pending> pending, String by) {
-        installing(() -> installer.install(pending, by));
+        installing(() -> installer.install(pending.stream().filter(this::isWanted).toList(), by));
     }
 
     @Override
-    public TrashBin.Result uninstall(TrackedPlugin plugin, String by) {
+    public TrashEntry uninstall(TrackedPlugin plugin, String by) {
 
-        if (!removals.cancelStagedFor(plugin)) {
-            Logger.warn(CatalogAction.UPDATE, "A downloaded update for " + plugin.displayName()
-                    + " is still in the update folder and should be deleted by hand.");
-        }
+        TrashBin.Result result = installing(() -> {
 
-        return installing(() -> removals.uninstall(plugin, by));
+            TrackedPlugin current = installed(plugin);
+
+            if (!removals.cancelStagedFor(current)) {
+                Logger.warn(CatalogAction.UPDATE, "A downloaded update for " + current.displayName()
+                        + " is still in the update folder and should be deleted by hand.");
+            }
+
+            return removals.uninstall(current, by);
+        });
+        return result == null ? null : result.entry();
     }
 
     @Override
-    public TrackedPlugin restore(TrashEntry entry, String by) {
-        return installing(() -> removals.restore(entry, by));
+    public boolean restore(TrashEntry entry, String by) {
+        return installing(() -> {
+
+            if (entry.projectId() != null && untracked(entry.projectId()) != null) {
+                throw new InstallException(entry.displayName() + " is already installed.");
+            }
+            return removals.restore(entry, by);
+        }) != null;
     }
 
     @Override
@@ -202,7 +228,7 @@ public final class LocalServer implements Server {
     public int emptyTrash(String by) {
 
         try {
-            return removals.empty(by);
+            return tracking.change(() -> removals.empty(by));
         } finally {
             changed.run();
         }
@@ -210,44 +236,89 @@ public final class LocalServer implements Server {
 
     @Override
     public void setChannel(TrackedPlugin plugin, ReleaseChannel channel, String by) {
-        changing(() -> settings.channel(plugin, channel, by));
+        changing(plugin, current -> settings.channel(current, channel, by));
     }
 
     @Override
     public void setAutoUpdate(TrackedPlugin plugin, boolean on, String by) {
-        changing(() -> settings.autoUpdate(plugin, on, by));
+        changing(plugin, current -> settings.autoUpdate(current, on, by));
     }
 
     @Override
     public void setSoak(TrackedPlugin plugin, int minutes, String by) {
-        changing(() -> settings.soak(plugin, minutes, by));
+        changing(plugin, current -> settings.soak(current, minutes, by));
     }
 
     @Override
     public void setHeld(TrackedPlugin plugin, boolean held, String by) {
-        changing(() -> settings.held(plugin, held, by));
+        changing(plugin, current -> settings.held(current, held, by));
     }
 
     @Override
     public void untrack(TrackedPlugin plugin, String by) {
 
-        library.untrack(plugin, by);
+        tracking.change(() -> {
+            TrackedPlugin current = installed(plugin);
 
-        // The scan fills the untracked list.
-        library.index();
+            // An untracked plugin keeps no staged build.
+            if (current.pendingRestart()) {
+                installer.cancel(current, by);
+            }
+
+            library.untrack(current, by);
+            // The scan fills the untracked list.
+            return library.index();
+        });
         changed.run();
     }
 
     @Override
     public boolean track(InstalledJar jar, String by) {
 
-        if (!library.track(jar, by)) {
-            return false;
+        boolean tracked = tracking.change(() -> {
+
+            if (!library.track(jar, by)) {
+                return false;
+            }
+
+            library.index(by);
+            return true;
+        });
+
+        changed.run();
+        return tracked;
+    }
+
+    /**
+     * @return false for a dependency that is already installed
+     * @throws InstallException if the plugin that was asked for is already installed
+     */
+    private boolean isWanted(Installer.Pending pending) {
+
+        String projectId = pending.project().id();
+
+        if (tracking.byProjectId(projectId) == null && untracked(projectId) == null) {
+            return true;
         }
 
-        library.index(by);
-        changed.run();
-        return true;
+        if (pending.explicit()) {
+            throw new InstallException(pending.project().title() + " is already installed.");
+        }
+        return false;
+    }
+
+    /**
+     * @return the plugin as it is now
+     * @throws InstallException if somebody else removed it in the meantime
+     */
+    private TrackedPlugin installed(TrackedPlugin plugin) {
+
+        TrackedPlugin current = tracking.byProjectId(plugin.projectId());
+
+        if (current == null) {
+            throw new InstallException("It is not installed any more.");
+        }
+        return current;
     }
 
     /**
@@ -263,21 +334,28 @@ public final class LocalServer implements Server {
     }
 
     /**
-     * Runs {@code work} like {@link #logging} and reports the change.
+     * Runs {@code work} like {@link #logging} as one change and reports it.
      */
     private void changing(Runnable work) {
-        logging(work);
+        tracking.change(() -> {
+            logging(work);
+            return null;
+        });
         changed.run();
     }
 
+    private void changing(TrackedPlugin plugin, Consumer<TrackedPlugin> work) {
+        changing(() -> work.accept(installed(plugin)));
+    }
+
     /**
-     * Runs {@code work}, reports the change and passes a {@link TrackingException} on as an
+     * Runs {@code work} as one change, reports it and passes a {@link TrackingException} on as an
      * {@link InstallException}.
      */
     private <T> T installing(Supplier<T> work) {
 
         try {
-            return work.get();
+            return tracking.change(work);
         } catch (TrackingException e) {
             throw new InstallException(e.getMessage(), e);
         } finally {

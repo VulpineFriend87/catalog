@@ -25,9 +25,10 @@ public final class RemovePage {
      * @param plugin     what is being removed
      * @param dependents the installed plugins that name it
      * @param asked      the press that asked for the removal
+     * @param server     the server it is on, or null for this one
      */
     public static List<Component> confirmRemove(TrackedPlugin plugin, List<TrackedPlugin> dependents,
-                                                Press asked) {
+                                                Press asked, String server) {
 
         String key = key(plugin);
         String from = asked == null ? null : asked.screen();
@@ -36,6 +37,7 @@ public final class RemovePage {
         out.add(line()
                 .append(title("Remove ", DANGER))
                 .append(title(plugin.displayName(), TEXT))
+                .append(where(server))
                 .build());
 
         out.add(line()
@@ -58,10 +60,10 @@ public final class RemovePage {
 
         out.add(line()
                 .append(Component.text(INDENT))
-                .append(button("Remove anyway", confirming("/catalog uninstall " + key, asked),
+                .append(button("Remove anyway", confirming(on("/catalog uninstall " + key, server), asked),
                         DANGER, "Remove " + plugin.displayName()))
                 .append(Component.space())
-                .append(button("Cancel", backTo(from, "/catalog info " + key, null), MUTED, "Keep it"))
+                .append(button("Cancel", backTo(from, on("/catalog info " + key, server), server), MUTED, "Keep it"))
                 .build());
 
         return out;

@@ -7,14 +7,8 @@ import org.junit.jupiter.api.Test;
 
 import top.vulpine.commons.log.Logger;
 
-import java.time.Duration;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -25,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class PresenceTest {
 
-    private final Names network = new Names();
+    private final MemoryNetwork network = new MemoryNetwork();
 
     /** The renewal task the presence scheduled. */
     private final List<Runnable> renewals = new ArrayList<>();
@@ -74,7 +68,7 @@ class PresenceTest {
     @DisplayName("a name a running server keeps renewing is refused")
     void cloned() {
 
-        network.names.put("lobby", "1");
+        network.names.add("lobby");
 
         Presence presence = presence("lobby");
         presence.join();
@@ -88,7 +82,7 @@ class PresenceTest {
     @DisplayName("a crashed server's name is taken once it expires")
     void crashed() {
 
-        network.names.put("lobby", "1");
+        network.names.add("lobby");
         expiresAfter = 4;
 
         Presence presence = presence("lobby");
@@ -131,66 +125,19 @@ class PresenceTest {
     @DisplayName("leaving gives the name back only when it was held")
     void leave() {
 
-        network.names.put("lobby", "1");
+        network.names.add("lobby");
 
         Presence refused = presence("lobby");
         refused.join();
         refused.leave();
 
-        assertTrue(network.names.containsKey("lobby"));
+        assertTrue(network.names.contains("lobby"));
 
         Presence held = presence("survival");
         held.join();
         held.leave();
 
-        assertFalse(network.names.containsKey("survival"));
-    }
-
-    /** The names part of a network. Held in memory without expiry. */
-    private static final class Names implements Network {
-
-        private final Map<String, String> names = new HashMap<>();
-
-        @Override
-        public CompletionStage<Boolean> claim(String server, Duration ttl) {
-            return CompletableFuture.completedFuture(names.putIfAbsent(server, "1") == null);
-        }
-
-        @Override
-        public CompletionStage<Boolean> renew(String server, Duration ttl) {
-            return CompletableFuture.completedFuture(names.containsKey(server));
-        }
-
-        @Override
-        public CompletionStage<Void> release(String server) {
-            names.remove(server);
-            return CompletableFuture.completedFuture(null);
-        }
-
-        @Override
-        public CompletionStage<Void> publish(String server, String inventory) {
-            return CompletableFuture.completedFuture(null);
-        }
-
-        @Override
-        public CompletionStage<Map<String, String>> inventories() {
-            return CompletableFuture.completedFuture(Map.of());
-        }
-
-        @Override
-        public CompletionStage<Set<String>> online() {
-            return CompletableFuture.completedFuture(names.keySet());
-        }
-
-        @Override
-        public CompletionStage<Duration> ping() {
-            return CompletableFuture.completedFuture(Duration.ZERO);
-        }
-
-        @Override
-        public void close() {
-        }
-
+        assertFalse(network.names.contains("survival"));
     }
 
 }

@@ -101,8 +101,16 @@ public final class Widgets {
      */
     public static TextComponent.Builder head(String title, String server) {
 
-        TextComponent.Builder head = line().append(title(title, BRAND));
-        return server == null ? head : head.append(Component.text(" · " + server, BRAND));
+        return line().append(title(title, BRAND)).append(where(server));
+    }
+
+    /**
+     * What goes after a title to name the server it is about.
+     *
+     * @param server the server it shows, or null for this one
+     */
+    public static Component where(String server) {
+        return server == null ? Component.empty() : Component.text(" · " + server, BRAND);
     }
 
     /**

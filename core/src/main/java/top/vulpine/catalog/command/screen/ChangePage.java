@@ -35,17 +35,19 @@ public final class ChangePage {
      * @param asked    the press that raised the question
      * @param here     this screen
      * @param command  what confirming runs
+     * @param server   the server it is about, or null for this one
      */
     public static List<Component> change(Change change, String name, String slug, String from,
                                          String replaces, ModrinthVersion version, String notFor,
                                          List<DependencyResolver.Requirement> needs, Press asked, String here,
-                                         String command) {
+                                         String command, String server) {
 
         List<Component> out = new ArrayList<>();
 
         out.add(line()
                 .append(title(change.verb() + " ", PENDING))
                 .append(title(name, TEXT))
+                .append(where(server))
                 .build());
 
         TextComponent.Builder builds = line().append(Component.text(INDENT));
@@ -87,7 +89,7 @@ public final class ChangePage {
             out.add(Component.empty());
 
             for (DependencyResolver.Requirement row : needs) {
-                out.add(dependencyRow(row, here));
+                out.add(dependencyRow(row, here, server));
             }
         }
 
@@ -110,8 +112,9 @@ public final class ChangePage {
                     change.verb() + " " + name + " without what it requires"));
         }
 
-        row.add(button("Cancel", backTo(press.screen(), change == Change.INSTALL
-                        || change == Change.UPDATE ? "/catalog info " + slug : "/catalog versions " + slug, null),
+        row.add(button("Cancel", backTo(press.screen(), on(change == Change.INSTALL
+                        || change == Change.UPDATE ? "/catalog info " + slug : "/catalog versions " + slug,
+                        server), server),
                 MUTED, "Leave it as it is"));
 
         out.add(buttons(row));
@@ -120,9 +123,10 @@ public final class ChangePage {
     }
 
     /**
-     * One declared project and its state on this server.
+     * One declared project and its state on the server.
      */
-    private static Component dependencyRow(DependencyResolver.Requirement row, String here) {
+    private static Component dependencyRow(DependencyResolver.Requirement row, String here,
+                                           String server) {
 
         TextComponent.Builder line = line().append(Component.text(INDENT));
 
@@ -155,14 +159,17 @@ public final class ChangePage {
             return line.append(Component.text(" no build for this server", DANGER)).build();
         }
 
+        String install = on("/catalog install " + row.slug(), server);
+        String versions = from(on("/catalog versions " + row.slug(), server), here);
+
         return line
-                .append(button("Install", from("/catalog install " + row.slug(), here), BRAND,
+                .append(button("Install", from(install, here), BRAND,
                         "Install " + row.name() + " " + row.version()))
                 .append(Component.space())
-                .append(Permitted.unless("/catalog install " + row.slug(),
-                        button("Versions", from("/catalog versions " + row.slug(), here), MUTED,
+                .append(Permitted.unless(install,
+                        button("Versions", versions, MUTED,
                                 "Choose a build of " + row.name()),
-                        button("Versions", from("/catalog versions " + row.slug(), here), MUTED,
+                        button("Versions", versions, MUTED,
                                 "The newest release, beta and alpha of " + row.name())))
                 .build();
     }

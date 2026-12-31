@@ -120,12 +120,16 @@ public final class TrashPage {
         return from(on("/catalog trash restore " + entry.storedAs(), server), here);
     }
 
-    public static List<Component> confirmEmpty(int count) {
+    /**
+     * @param server the server the trash belongs to, or null for this one
+     */
+    public static List<Component> confirmEmpty(int count, String server) {
 
         List<Component> out = new ArrayList<>();
 
         out.add(line()
                 .append(title("Empty the trash", DANGER))
+                .append(where(server))
                 .build());
 
         out.add(line()
@@ -139,11 +143,11 @@ public final class TrashPage {
 
         out.add(line()
                 .append(Component.text(INDENT))
-                .append(button("Confirm", confirming("/catalog trash delete all",
+                .append(button("Confirm", confirming(on("/catalog trash delete all", server),
                                 Press.on(new Screen.TrashScreen().token())),
                         DANGER, "Delete them now"))
                 .append(Component.space())
-                .append(button("Cancel", "/catalog trash", MUTED, "Keep them"))
+                .append(button("Cancel", on("/catalog trash", server), MUTED, "Keep them"))
                 .build());
 
         return out;

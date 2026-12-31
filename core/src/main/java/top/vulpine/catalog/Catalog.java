@@ -1,5 +1,6 @@
 package top.vulpine.catalog;
 
+import com.google.gson.JsonElement;
 import lombok.AccessLevel;
 import lombok.Getter;
 import top.vulpine.catalog.config.Config;
@@ -10,6 +11,7 @@ import top.vulpine.catalog.json.Json;
 import top.vulpine.catalog.modrinth.GameVersions;
 import top.vulpine.catalog.modrinth.ModrinthClient;
 import top.vulpine.catalog.modrinth.Projects;
+import top.vulpine.catalog.network.Mailbox;
 import top.vulpine.catalog.network.Network;
 import top.vulpine.catalog.network.Presence;
 import top.vulpine.catalog.network.RedisNetwork;
@@ -18,6 +20,8 @@ import top.vulpine.catalog.network.model.Inventory;
 import top.vulpine.catalog.network.model.Peer;
 import top.vulpine.catalog.platform.ExitTasks;
 import top.vulpine.catalog.platform.Platform;
+import top.vulpine.catalog.server.Action;
+import top.vulpine.catalog.server.Actions;
 import top.vulpine.catalog.server.LocalServer;
 import top.vulpine.catalog.server.Server;
 import top.vulpine.catalog.tracking.EnableCheck;
@@ -43,6 +47,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
@@ -97,9 +102,14 @@ public final class Catalog {
     /** Null while the network is off. */
     private volatile Network network;
     private volatile Presence presence;
+    private volatile Mailbox mailbox;
 
     /** Whether a publish is already on its way. */
     private final AtomicBoolean publishing = new AtomicBoolean();
+
+    /** The last inventory sent. The next one waits for it. */
+    @Getter(AccessLevel.NONE)
+    private CompletionStage<Void> published = CompletableFuture.completedFuture(null);
 
     /** This server's name on the network, or null while the network is off. */
     private volatile String serverName;
@@ -133,6 +143,31 @@ public final class Catalog {
         banner();
         generateSecret();
 
+        if (!load()) {
+            return false;
+        }
+
+        this.exitTasks.report();
+        Runtime.getRuntime().addShutdownHook(new Thread(this::exit, "Catalog exit tasks"));
+
+        platform.async(this::index);
+        platform.async(this::pruneTrash);
+        scheduleUpdateChecks();
+
+        if (configuration.get().network.enabled) {
+            platform.async(this::joinNetwork);
+        }
+
+        return true;
+    }
+
+    /**
+     * Loads the state and wires the services.
+     *
+     * @return false when the state files could not be read
+     */
+    boolean load() {
+
         Path data = platform.dataFolder();
 
         this.modrinth = ModrinthClient.builder()
@@ -153,7 +188,6 @@ public final class Catalog {
         this.settings = new Settings(tracking, this::defaults, history);
         this.projects = new Projects(modrinth, platform::target, tracking::byProjectId);
         this.exitTasks = new ExitTasks(data, platform.ownJar());
-        this.exitTasks.report();
 
         this.removals = new Removals(platform, trash, tracking, this::defaults, startedAt, history,
                 exitTasks);
@@ -166,16 +200,6 @@ public final class Catalog {
         this.enableCheck = new EnableCheck(platform, library, history, modrinth);
         this.local = new LocalServer(platform, configuration, tracking, library, updates, enableCheck,
                 installer, removals, settings, history, this::changed);
-
-        Runtime.getRuntime().addShutdownHook(new Thread(this::exit, "Catalog exit tasks"));
-
-        platform.async(this::index);
-        platform.async(this::pruneTrash);
-        scheduleUpdateChecks();
-
-        if (configuration.get().network.enabled) {
-            platform.async(this::joinNetwork);
-        }
 
         return true;
     }
@@ -242,9 +266,11 @@ public final class Catalog {
 
         network = connected;
         serverName = name;
+        mailbox = new Mailbox(network, name, () -> presence.held(), platform::async, this::act);
         presence = new Presence(network, name, platform::later, platform::repeat, () -> {
             publish(name);
             read(network);
+            mailbox.open();
         });
         presence.join();
         read(network);
@@ -319,6 +345,31 @@ public final class Catalog {
     }
 
     /**
+     * Sends an action to another server and waits for the result.
+     *
+     * <p>Blocks, so it must be called off the main thread.</p>
+     *
+     * @throws top.vulpine.catalog.network.NetworkException   if it does not answer
+     * @throws top.vulpine.catalog.install.InstallException if it cannot do it
+     */
+    public JsonElement ask(String server, Action action) {
+        return mailbox.ask(server, action);
+    }
+
+    /**
+     * Runs an action another server sent. The inventory is published before it is answered.
+     */
+    private JsonElement act(Action action) {
+
+        try {
+            return new Actions(local, id -> modrinth.version(id).join(), id -> modrinth.project(id).join())
+                    .run(action);
+        } finally {
+            publish(serverName).toCompletableFuture().join();
+        }
+    }
+
+    /**
      * Blocks, so it must be called off the main thread.
      *
      * @return how long the network took to answer, or null when it did not
@@ -340,8 +391,19 @@ public final class Catalog {
 
     /**
      * Sends this server's inventory to the network.
+     *
+     * @return done once it is there or could not be sent
      */
-    private void publish(String name) {
+    private synchronized CompletionStage<Void> publish(String name) {
+        published = published.thenCompose(sent -> send(name)).exceptionally(error -> {
+            Logger.warn(CatalogAction.NETWORK, "Could not publish " + name + ": "
+                    + Errors.rootMessage(error));
+            return null;
+        });
+        return published;
+    }
+
+    private CompletionStage<Void> send(String name) {
 
         ServerTarget target = platform.target();
 
@@ -354,12 +416,7 @@ public final class Catalog {
                 .holding(local)
                 .build();
 
-        network.publish(name, Json.compact().toJson(inventory)).whenComplete((done, error) -> {
-            if (error != null) {
-                Logger.warn(CatalogAction.NETWORK, "Could not publish " + name + ": "
-                        + Errors.rootMessage(error));
-            }
-        });
+        return network.publish(name, Json.compact().toJson(inventory));
     }
 
     /**
@@ -440,7 +497,10 @@ public final class Catalog {
 
     private void index() {
 
-        downloader.clean();
+        tracking.change(() -> {
+            downloader.clean();
+            return null;
+        });
 
         boolean indexed = library.index();
         enableCheck.scanned();

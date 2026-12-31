@@ -6,25 +6,22 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import top.vulpine.commons.log.Logger;
 
-import java.time.Duration;
-import java.util.LinkedHashMap;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Inventories that only servers with the shared secret can publish.
+ * Inventories and messages that only servers with the shared secret can write.
  */
 class SignedNetworkTest {
 
     private static final String SECRET = "a-secret-every-server-shares";
 
-    private final Store store = new Store();
+    private final MemoryNetwork store = new MemoryNetwork();
 
     private final SignedNetwork network = new SignedNetwork(store, SECRET);
 
@@ -44,7 +41,7 @@ class SignedNetworkTest {
         network.publish("lobby", "{\"plugins\":[]}").toCompletableFuture().join();
 
         assertEquals("{\"plugins\":[]}", read().get("lobby"));
-        assertTrue(store.values.get("lobby").endsWith("\n{\"plugins\":[]}"));
+        assertTrue(store.inventories.get("lobby").endsWith("\n{\"plugins\":[]}"));
     }
 
     @Test
@@ -52,7 +49,7 @@ class SignedNetworkTest {
     void tampered() {
 
         network.publish("lobby", "{\"plugins\":[]}").toCompletableFuture().join();
-        store.values.computeIfPresent("lobby", (name, value) -> value.replace("[]", "[{\"name\":\"x\"}]"));
+        store.inventories.computeIfPresent("lobby", (name, value) -> value.replace("[]", "[{\"name\":\"x\"}]"));
 
         assertFalse(read().containsKey("lobby"));
     }
@@ -62,7 +59,7 @@ class SignedNetworkTest {
     void moved() {
 
         network.publish("lobby", "{}").toCompletableFuture().join();
-        store.values.put("survival", store.values.get("lobby"));
+        store.inventories.put("survival", store.inventories.get("lobby"));
 
         assertFalse(read().containsKey("survival"));
         assertTrue(read().containsKey("lobby"));
@@ -74,56 +71,35 @@ class SignedNetworkTest {
 
         new SignedNetwork(store, "a-different-secret-entirely").publish("lobby", "{}")
                 .toCompletableFuture().join();
-        store.values.put("survival", "{}");
+        store.inventories.put("survival", "{}");
 
         assertTrue(read().isEmpty());
     }
 
-    /** Inventories held in memory as stored. */
-    private static final class Store implements Network {
+    @Test
+    @DisplayName("only a message signed for the mailbox it is in is read")
+    void messages() {
 
-        private final Map<String, String> values = new LinkedHashMap<>();
+        List<String> read = new ArrayList<>();
+        network.receive("survival", read::add);
 
-        @Override
-        public CompletionStage<Boolean> claim(String server, Duration ttl) {
-            return CompletableFuture.completedFuture(true);
-        }
+        network.send("survival", "{}");
+        assertEquals(List.of("{}"), read);
 
-        @Override
-        public CompletionStage<Boolean> renew(String server, Duration ttl) {
-            return CompletableFuture.completedFuture(true);
-        }
+        network.send("lobby", "{\"id\":1}");
+        new SignedNetwork(store, "a-different-secret-entirely").send("survival", "{\"id\":2}");
+        network.publish("survival", "{\"id\":3}");
+        network.send("lobby", "{\"id\":4}");
 
-        @Override
-        public CompletionStage<Void> release(String server) {
-            return CompletableFuture.completedFuture(null);
-        }
+        // Written by someone without the secret.
+        store.deliver("survival", "{\"id\":5}");
+        store.deliver("survival", store.sent.get(0).message().replace("{}", "{\"id\":6}"));
 
-        @Override
-        public CompletionStage<Void> publish(String server, String inventory) {
-            values.put(server, inventory);
-            return CompletableFuture.completedFuture(null);
-        }
+        // Moved here from another mailbox and from the inventories.
+        store.deliver("survival", store.sent.get(1).message());
+        store.deliver("survival", store.inventories.get("survival"));
 
-        @Override
-        public CompletionStage<Map<String, String>> inventories() {
-            return CompletableFuture.completedFuture(new LinkedHashMap<>(values));
-        }
-
-        @Override
-        public CompletionStage<Set<String>> online() {
-            return CompletableFuture.completedFuture(values.keySet());
-        }
-
-        @Override
-        public CompletionStage<Duration> ping() {
-            return CompletableFuture.completedFuture(Duration.ZERO);
-        }
-
-        @Override
-        public void close() {
-        }
-
+        assertEquals(List.of("{}"), read);
     }
 
 }

@@ -5,8 +5,7 @@ import revxrsal.commands.annotation.Named;
 import revxrsal.commands.annotation.Subcommand;
 import revxrsal.commands.annotation.SuggestWith;
 import revxrsal.commands.orphan.OrphanCommand;
-import top.vulpine.catalog.Catalog;
-import top.vulpine.catalog.Errors;
+import top.vulpine.catalog.command.argument.Caller;
 import top.vulpine.catalog.command.argument.Suggestions;
 import top.vulpine.catalog.command.navigation.ClickContext;
 import top.vulpine.catalog.command.navigation.Press;
@@ -14,16 +13,13 @@ import top.vulpine.catalog.command.permission.RequiresPermission;
 import top.vulpine.catalog.command.screen.Outcomes;
 import top.vulpine.catalog.command.screen.RemovePage;
 import top.vulpine.catalog.command.screen.widget.Format;
-import top.vulpine.catalog.command.service.Chat;
 import top.vulpine.catalog.command.service.Confirmations;
-import top.vulpine.catalog.command.service.Lookup;
-import top.vulpine.catalog.command.service.Redraw;
+import top.vulpine.catalog.command.service.Scopes;
 import top.vulpine.catalog.jar.model.InstalledJar;
 import top.vulpine.catalog.platform.Viewer;
-import top.vulpine.catalog.server.Server;
 import top.vulpine.catalog.tracking.Dependents;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
-import top.vulpine.catalog.trash.TrashBin;
+import top.vulpine.catalog.trash.model.TrashEntry;
 
 import java.util.List;
 
@@ -34,133 +30,93 @@ import static top.vulpine.catalog.command.service.Chat.send;
  */
 public final class RemoveCommand implements OrphanCommand {
 
-    private final Server server;
-
     private final Dependents dependents;
 
     private final ClickContext context;
 
-    private final Chat chat;
-
     private final Confirmations confirmations;
 
-    private final Lookup lookup;
+    private final Scopes scopes;
 
-    private final Redraw redraw;
-
-    public RemoveCommand(Server server, Dependents dependents, ClickContext context, Chat chat,
-                         Confirmations confirmations, Lookup lookup, Redraw redraw) {
-        this.server = server;
+    public RemoveCommand(Dependents dependents, ClickContext context, Confirmations confirmations,
+                         Scopes scopes) {
         this.dependents = dependents;
         this.context = context;
-        this.chat = chat;
         this.confirmations = confirmations;
-        this.lookup = lookup;
-        this.redraw = redraw;
+        this.scopes = scopes;
     }
 
-    @Subcommand("uninstall")
+    @Subcommand({"uninstall", "on <server> uninstall"})
     @Description("Moves a plugin to the trash")
-    @RequiresPermission("command.uninstall")
-    public void uninstall(Viewer viewer,
+    @RequiresPermission(value = "command.uninstall", acts = true)
+    public void uninstall(Caller caller,
                           @Named("plugin") @SuggestWith(Suggestions.Tracked.class) String query) {
 
-        TrackedPlugin tracked = lookup.resolve(query);
-
-        if (tracked == null) {
-            send(viewer, Outcomes.unknownPlugin(query));
-            return;
-        }
-
-        if (server.isSelf(tracked)) {
-            send(viewer, Outcomes.cannotRemoveSelf(tracked.displayName()));
-            return;
-        }
-
-        String data = context.take(viewer);
-        String name = tracked.displayName();
-
-        chat.runAsync(viewer, () -> {
-
-            try {
-
-                // Asks first only when installed plugins require it.
-                if (!confirmations.confirmed(viewer, "remove:" + tracked.projectId(), data)) {
-
-                    List<TrackedPlugin> needing = dependents.of(tracked, server.plugins());
-
-                    if (!needing.isEmpty()) {
-                        send(viewer, RemovePage.confirmRemove(tracked, needing, Press.of(data)));
-                        return;
-                    }
-                }
-
-                boolean loaded = !tracked.pendingLoad();
-
-                TrashBin.Result result = server.uninstall(tracked, viewer.name());
-
-                redraw.screen(viewer, Press.screenOf(data));
-                send(viewer, Outcomes.removed(name, loaded, result == null ? null : result.entry(),
-                        Press.screenOf(data)));
-
-            } catch (Exception e) {
-                send(viewer, Outcomes.failed(Errors.rootMessage(e)));
-            }
-        });
-    }
-
-    @Subcommand("untrack")
-    @Description("Stops managing a plugin, leaving the jar alone")
-    @RequiresPermission("command.untrack")
-    public void untrack(Viewer viewer,
-                        @Named("plugin") @SuggestWith(Suggestions.Tracked.class) String query) {
-
+        Viewer viewer = caller.viewer();
         String data = context.take(viewer);
 
-        chat.runAsync(viewer, () -> {
-
-            TrackedPlugin tracked = lookup.resolve(query);
-
-            if (tracked == null) {
-                send(viewer, Outcomes.unknownPlugin(query));
-                return;
-            }
+        scopes.act(caller, query, (scope, tracked) -> {
 
             String name = tracked.displayName();
 
-            // An untracked plugin keeps no staged build.
-            if (tracked.pendingRestart()) {
-                server.cancelUpdate(tracked, viewer.name());
+            if (scope.server().isSelf(tracked)) {
+                send(viewer, Outcomes.cannotRemoveSelf(name));
+                return;
             }
 
-            server.untrack(tracked, viewer.name());
-            redraw.then(viewer, data, Outcomes.untracked(name));
+            // Asks first only when installed plugins require it.
+            if (!confirmations.confirmed(viewer, scope.on("/catalog uninstall " + tracked.projectId()), data)) {
+
+                List<TrackedPlugin> needing = dependents.of(tracked, scope.server().plugins());
+
+                if (!needing.isEmpty()) {
+                    send(viewer, RemovePage.confirmRemove(tracked, needing, Press.of(data), scope.name()));
+                    return;
+                }
+            }
+
+            boolean loaded = !tracked.pendingLoad();
+            TrashEntry entry = scope.server().uninstall(tracked, viewer.name());
+
+            scope.redraw().then(viewer, data, Outcomes.removed(name, loaded, entry, Press.screenOf(data),
+                    scope.name()));
         });
     }
 
-    @Subcommand("track")
-    @Description("Manages a plugin Catalog was told to leave alone")
-    @RequiresPermission("command.untrack")
-    public void track(Viewer viewer,
-                      @Named("jar") @SuggestWith(Suggestions.Untracked.class) String query) {
+    @Subcommand({"untrack", "on <server> untrack"})
+    @Description("Stops managing a plugin, leaving the jar alone")
+    @RequiresPermission(value = "command.untrack", acts = true)
+    public void untrack(Caller caller,
+                        @Named("plugin") @SuggestWith(Suggestions.Tracked.class) String query) {
 
+        Viewer viewer = caller.viewer();
         String data = context.take(viewer);
 
-        chat.runAsync(viewer, () -> {
+        scopes.act(caller, query, (scope, tracked) -> {
+            scope.server().untrack(tracked, viewer.name());
+            scope.redraw().then(viewer, data, Outcomes.untracked(tracked.displayName()));
+        });
+    }
 
-            InstalledJar jar = lookup.resolveUntracked(query);
+    @Subcommand({"track", "on <server> track"})
+    @Description("Manages a plugin Catalog was told to leave alone")
+    @RequiresPermission(value = "command.untrack", acts = true)
+    public void track(Caller caller,
+                      @Named("jar") @SuggestWith(Suggestions.Untracked.class) String query) {
 
-            if (jar == null) {
+        Viewer viewer = caller.viewer();
+        String data = context.take(viewer);
+
+        scopes.act(caller, scope -> {
+
+            InstalledJar jar = scope.lookup().resolveUntracked(query);
+
+            if (jar == null || !scope.server().track(jar, viewer.name())) {
                 send(viewer, Outcomes.unknownPlugin(query));
                 return;
             }
 
-            if (!server.track(jar, viewer.name())) {
-                send(viewer, Outcomes.unknownPlugin(query));
-                return;
-            }
-
-            redraw.then(viewer, data, Outcomes.tracked(Format.shownName(jar)));
+            scope.redraw().then(viewer, data, Outcomes.tracked(Format.shownName(jar)));
         });
     }
 

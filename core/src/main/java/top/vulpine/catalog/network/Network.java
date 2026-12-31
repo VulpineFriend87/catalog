@@ -1,12 +1,14 @@
 package top.vulpine.catalog.network;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletionStage;
+import java.util.function.Consumer;
 
 /**
- * Where Catalog servers announce themselves and publish what they hold.
+ * Where Catalog servers announce themselves, publish what they hold and leave each other messages.
  */
 public interface Network extends AutoCloseable {
 
@@ -45,6 +47,24 @@ public interface Network extends AutoCloseable {
      * @return the names held right now
      */
     CompletionStage<Set<String>> online();
+
+    /**
+     * Leaves a message in a server's mailbox. It expires when it is not read.
+     */
+    CompletionStage<Void> send(String server, String message);
+
+    /**
+     * Reads a server's mailbox from now on.
+     *
+     * @param messages gets each message once in the order they were sent. It must not block.
+     * @return done once the mailbox is being read
+     */
+    CompletionStage<Void> receive(String server, Consumer<String> messages);
+
+    /**
+     * @return the time on the one clock every server reads
+     */
+    CompletionStage<Instant> time();
 
     /**
      * @return how long the network took to answer

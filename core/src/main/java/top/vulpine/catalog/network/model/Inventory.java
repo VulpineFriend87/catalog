@@ -22,7 +22,8 @@ import java.time.Instant;
 public final class Inventory {
 
     /**
-     * The format of the state. Raised when a field of it is removed, renamed or changes meaning.
+     * The format of the state and of the {@link top.vulpine.catalog.server.Action}s. Raised when a
+     * field of either is removed, renamed or changes meaning.
      */
     public static final int PROTOCOL = 1;
 

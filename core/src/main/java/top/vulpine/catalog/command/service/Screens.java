@@ -3,6 +3,7 @@ package top.vulpine.catalog.command.service;
 import net.kyori.adventure.text.Component;
 import top.vulpine.catalog.Catalog;
 import top.vulpine.catalog.Errors;
+import top.vulpine.catalog.command.Commands;
 import top.vulpine.catalog.command.argument.ListFilter;
 import top.vulpine.catalog.command.navigation.Press;
 import top.vulpine.catalog.command.navigation.Screen;
@@ -55,8 +56,6 @@ public final class Screens {
 
     private final Projects projects;
 
-    private final Chat chat;
-
     private final Confirmations confirmations;
 
     private final Lookup lookup;
@@ -66,19 +65,18 @@ public final class Screens {
      * @param lastSeen when an offline server last published itself, or null while it is online
      */
     public Screens(Catalog catalog, String name, Instant lastSeen, ServerState server, Projects projects,
-                   Chat chat, Confirmations confirmations, Lookup lookup) {
+                   Confirmations confirmations, Lookup lookup) {
         this.catalog = catalog;
         this.name = name;
         this.lastSeen = lastSeen;
         this.server = server;
         this.projects = projects;
-        this.chat = chat;
         this.confirmations = confirmations;
         this.lookup = lookup;
     }
 
     /**
-     * Sends a screen about this server. The line under the title says when it is offline.
+     * Sends a screen about this server. An offline one gets a line under the title and no actions.
      *
      * @param lines the screen with its title first
      */
@@ -88,7 +86,7 @@ public final class Screens {
             lines.add(1, Widgets.offline(lastSeen));
         }
 
-        send(viewer, lines);
+        send(viewer, lines, command -> lastSeen == null || !Commands.PERMISSIONS.acts(command));
     }
 
     /**
@@ -119,7 +117,8 @@ public final class Screens {
                 ? installed.stagedVersionNumber() : null;
 
         send(viewer, ChangePage.change(change, project.title(), project.slug(), from, replaces, version,
-                notFor, projects.named(needs), asked, Trail.within(here, asked == null ? null : asked.screen()), command));
+                notFor, projects.named(needs), asked,
+                Trail.within(here, asked == null ? null : asked.screen()), command, name));
     }
 
     public void showTrash(Viewer viewer, int page) {
@@ -255,8 +254,13 @@ public final class Screens {
 
             ModrinthProject project = lookup.projectFor(query);
 
-            send(viewer, project == null ? List.of(Outcomes.unknownPlugin(query))
-                    : ServersPage.servers(project, peers, catalog.getServerName(), server, from, page));
+            if (project == null) {
+                send(viewer, Outcomes.unknownPlugin(query));
+                return;
+            }
+
+            send(viewer, ServersPage.servers(project, peers, catalog.getServerName(), catalog.getLocal(),
+                    from, page), ServersPage.offered(peers));
 
         } catch (Exception e) {
             send(viewer, Outcomes.unreachable(Errors.rootMessage(e)));

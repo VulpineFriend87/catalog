@@ -13,6 +13,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 
 /**
  * Sends screens and runs command work off the main thread.
@@ -38,10 +39,17 @@ public final class Chat {
      * Runs a command's work off the main thread. A notice follows once it takes {@link #PATIENCE}.
      */
     public void runAsync(Viewer viewer, Runnable work) {
+        runAsync(viewer, Outcomes.stillWaiting("Modrinth"), work);
+    }
+
+    /**
+     * @param notice what follows once it takes {@link #PATIENCE}
+     */
+    public void runAsync(Viewer viewer, Component notice, Runnable work) {
 
         catalog.getPlatform().async(() -> {
 
-            ScheduledFuture<?> waiting = TIMER.schedule(() -> send(viewer, Outcomes.stillWaiting()),
+            ScheduledFuture<?> waiting = TIMER.schedule(() -> send(viewer, notice),
                     PATIENCE.toMillis(), TimeUnit.MILLISECONDS);
 
             try {
@@ -56,6 +64,13 @@ public final class Chat {
      * Sends a screen as this viewer can use it.
      */
     public static void send(Viewer viewer, List<Component> lines) {
+        send(viewer, lines, command -> true);
+    }
+
+    /**
+     * @param offered whether a button's command can run at all
+     */
+    public static void send(Viewer viewer, List<Component> lines, Predicate<String> offered) {
 
         viewer.send(Component.empty());
 
@@ -63,7 +78,7 @@ public final class Chat {
 
         for (Component line : lines) {
 
-            Component shown = Commands.PERMISSIONS.shown(viewer, line);
+            Component shown = Commands.PERMISSIONS.shown(viewer, line, offered);
 
             // The empty line after a removed one goes with it.
             if (shown != null && !(removed && Permitted.isBlank(shown))) {

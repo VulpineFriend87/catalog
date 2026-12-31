@@ -3,8 +3,10 @@ package top.vulpine.catalog.command.screen;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.event.HoverEvent;
+import top.vulpine.catalog.command.Commands;
 import top.vulpine.catalog.command.navigation.Screen;
 import top.vulpine.catalog.command.navigation.Trail;
+import top.vulpine.catalog.command.permission.CommandPermissions;
 import top.vulpine.catalog.command.permission.Permitted;
 import top.vulpine.catalog.command.screen.widget.Pager;
 import top.vulpine.catalog.modrinth.model.ModrinthProject;
@@ -16,6 +18,9 @@ import top.vulpine.catalog.update.model.UpdateCandidate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 import static top.vulpine.catalog.command.screen.widget.Palette.*;
 import static top.vulpine.catalog.command.screen.widget.Widgets.*;
@@ -101,6 +106,18 @@ public final class ServersPage {
     }
 
     /**
+     * Whether a button's command can run on its server. An offline one takes no actions.
+     */
+    public static Predicate<String> offered(List<Peer> peers) {
+
+        Set<String> offline = peers.stream().filter(peer -> !peer.online()).map(Peer::name)
+                .collect(Collectors.toSet());
+
+        return command -> !Commands.PERMISSIONS.acts(command)
+                || !offline.contains(CommandPermissions.serverOf(command));
+    }
+
+    /**
      * @param state  what the server holds, or null when this Catalog cannot read it
      * @param server the server's name, or null for this one
      */
@@ -144,7 +161,8 @@ public final class ServersPage {
                 return List.of(Component.text("not for this server", MUTED));
             }
 
-            return List.of(button("Install", from(install, here), BRAND, "Install it on this server"), choose);
+            return List.of(button("Install", from(install, here), BRAND,
+                    "Install it on " + (server == null ? "this server" : server)), choose);
         }
 
         List<Component> actions = new ArrayList<>();

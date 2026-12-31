@@ -2,10 +2,22 @@ package top.vulpine.catalog.network;
 
 import redis.clients.jedis.DefaultJedisClientConfig;
 import redis.clients.jedis.HostAndPort;
+import redis.clients.jedis.Jedis;
+import redis.clients.jedis.JedisClientConfig;
+import redis.clients.jedis.Protocol;
 import redis.clients.jedis.RedisClient;
+import redis.clients.jedis.StreamEntryID;
 import redis.clients.jedis.params.SetParams;
+import redis.clients.jedis.params.XAddParams;
+import redis.clients.jedis.params.XReadParams;
+import redis.clients.jedis.resps.StreamEntry;
+import redis.clients.jedis.util.SafeEncoder;
+import top.vulpine.catalog.CatalogAction;
+import top.vulpine.catalog.Errors;
+import top.vulpine.commons.log.Logger;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -16,6 +28,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -23,13 +36,37 @@ import java.util.function.Supplier;
  *
  * <p>{@code catalog:servers} is the set of every name that published. {@code catalog:server:<name>}
  * holds an inventory for {@link #keep} after its server's last renewal. {@code catalog:alive:<name>}
- * expires unless its server renews it.</p>
+ * expires unless its server renews it. {@code catalog:mailbox:<name>} is a stream of the messages
+ * for a server.</p>
  */
 public final class RedisNetwork implements Network {
 
     private static final String SERVERS = "catalog:servers";
 
+    /** The field of a stream entry that holds the message. */
+    private static final String MESSAGE = "message";
+
+    /** How long a mailbox outlives its last message. */
+    private static final Duration UNREAD = Duration.ofMinutes(1);
+
+    /** How many messages a mailbox holds at most. */
+    private static final int CAPACITY = 1000;
+
+    /** How long one read of a mailbox waits for a message. */
+    private static final Duration WAIT = Duration.ofSeconds(10);
+
+    /** How long to wait before reading a mailbox again after an error. */
+    private static final Duration RETRY = Duration.ofSeconds(5);
+
     private final RedisClient redis;
+
+    /** Opens the connection a mailbox is read on. */
+    private final Supplier<Jedis> connection;
+
+    /** The connection a mailbox is read on, or null for none. */
+    private volatile Jedis reading;
+
+    private volatile boolean closed;
 
     /** How long an inventory outlives its server's last renewal. */
     private final Duration keep;
@@ -40,8 +77,9 @@ public final class RedisNetwork implements Network {
         return thread;
     });
 
-    private RedisNetwork(RedisClient redis, Duration keep) {
+    private RedisNetwork(RedisClient redis, Supplier<Jedis> connection, Duration keep) {
         this.redis = redis;
+        this.connection = connection;
         this.keep = keep;
     }
 
@@ -56,7 +94,9 @@ public final class RedisNetwork implements Network {
 
         DefaultJedisClientConfig.Builder config = DefaultJedisClientConfig.builder()
                 .database(address.database())
-                .ssl(address.tls());
+                .ssl(address.tls())
+                .autoNegotiateProtocol(false)
+                .blockingSocketTimeoutMillis((int) WAIT.multipliedBy(2).toMillis());
 
         if (!address.username().isEmpty()) {
             config.user(address.username());
@@ -66,9 +106,12 @@ public final class RedisNetwork implements Network {
             config.password(address.password());
         }
 
+        HostAndPort host = new HostAndPort(address.host(), address.port());
+        JedisClientConfig login = config.build();
+
         RedisClient redis = RedisClient.builder()
-                .hostAndPort(new HostAndPort(address.host(), address.port()))
-                .clientConfig(config.build())
+                .hostAndPort(host)
+                .clientConfig(login)
                 .build();
 
         try {
@@ -78,7 +121,7 @@ public final class RedisNetwork implements Network {
             throw e;
         }
 
-        return new RedisNetwork(redis, keep);
+        return new RedisNetwork(redis, () -> new Jedis(host, login), keep);
     }
 
     @Override
@@ -179,6 +222,99 @@ public final class RedisNetwork implements Network {
     }
 
     @Override
+    public CompletionStage<Void> send(String server, String message) {
+
+        return run(() -> {
+            redis.xadd(mailbox(server), XAddParams.xAddParams().maxLen(CAPACITY), Map.of(MESSAGE, message));
+            redis.expire(mailbox(server), UNREAD.toSeconds());
+            return null;
+        });
+    }
+
+    @Override
+    public CompletionStage<Void> receive(String server, Consumer<String> messages) {
+
+        return run(() -> {
+
+            List<StreamEntry> newest = redis.xrevrange(mailbox(server), "+", "-", 1);
+            StreamEntryID last = newest.isEmpty() ? new StreamEntryID(0, 0) : newest.get(0).getID();
+
+            Thread reader = new Thread(() -> read(mailbox(server), last, messages), "Catalog mailbox");
+            reader.setDaemon(true);
+            reader.start();
+            return null;
+        });
+    }
+
+    /**
+     * Reads a mailbox until the network is closed. A lost connection is opened again.
+     *
+     * @param last the entry to start after
+     */
+    private void read(String mailbox, StreamEntryID last, Consumer<String> messages) {
+
+        while (!closed) {
+
+            try (Jedis jedis = connection.get()) {
+
+                reading = jedis;
+
+                while (!closed) {
+
+                    var streams = jedis.xread(XReadParams.xReadParams().block((int) WAIT.toMillis()),
+                            Map.of(mailbox, last));
+
+                    // Nothing arrived within the wait.
+                    if (streams == null || streams.isEmpty()) {
+                        continue;
+                    }
+
+                    for (StreamEntry entry : streams.get(0).getValue()) {
+
+                        last = entry.getID();
+                        String message = entry.getFields().get(MESSAGE);
+
+                        if (message != null) {
+                            messages.accept(message);
+                        }
+                    }
+                }
+
+            } catch (RuntimeException e) {
+
+                if (closed) {
+                    return;
+                }
+
+                Logger.debug(CatalogAction.NETWORK, "Reading the mailbox again after: " + Errors.rootMessage(e));
+                pause();
+            }
+        }
+    }
+
+    private static void pause() {
+
+        try {
+            Thread.sleep(RETRY.toMillis());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    @Override
+    public CompletionStage<Instant> time() {
+
+        return run(() -> {
+
+            // Seconds and microseconds.
+            List<?> now = (List<?>) redis.sendCommand(Protocol.Command.TIME);
+
+            return Instant.ofEpochSecond(Long.parseLong(SafeEncoder.encode((byte[]) now.get(0))),
+                    Long.parseLong(SafeEncoder.encode((byte[]) now.get(1))) * 1000);
+        });
+    }
+
+    @Override
     public CompletionStage<Duration> ping() {
 
         return run(() -> {
@@ -190,8 +326,16 @@ public final class RedisNetwork implements Network {
 
     @Override
     public void close() {
+        closed = true;
         executor.shutdown();
         redis.close();
+
+        Jedis open = reading;
+
+        // Ends the read that is waiting for a message.
+        if (open != null) {
+            open.disconnect();
+        }
     }
 
     /**
@@ -221,6 +365,10 @@ public final class RedisNetwork implements Network {
 
     private static String inventory(String server) {
         return "catalog:server:" + server;
+    }
+
+    private static String mailbox(String server) {
+        return "catalog:mailbox:" + server;
     }
 
 }

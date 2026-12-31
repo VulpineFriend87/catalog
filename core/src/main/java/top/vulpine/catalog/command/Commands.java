@@ -8,14 +8,8 @@ import top.vulpine.catalog.command.navigation.ClickContext;
 import top.vulpine.catalog.command.permission.CommandPermissions;
 import top.vulpine.catalog.command.service.Chat;
 import top.vulpine.catalog.command.service.Confirmations;
-import top.vulpine.catalog.command.service.Installs;
-import top.vulpine.catalog.command.service.Lookup;
-import top.vulpine.catalog.command.service.Redraw;
 import top.vulpine.catalog.command.service.Scopes;
-import top.vulpine.catalog.command.service.Screens;
 import top.vulpine.catalog.modrinth.ModrinthClient;
-import top.vulpine.catalog.modrinth.Projects;
-import top.vulpine.catalog.server.Server;
 import top.vulpine.catalog.tracking.Dependents;
 
 import java.util.ArrayList;
@@ -45,42 +39,29 @@ public final class Commands {
      */
     public static final int MAX_WORDS = 12;
 
-    private final Installs installs;
-
     private final List<OrphanCommand> commands;
 
     public Commands(Catalog catalog, ClickContext context) {
 
         Chat chat = new Chat(catalog);
         Confirmations confirmations = new Confirmations();
-        Server server = catalog.getLocal();
-        Projects projects = catalog.getProjects();
         ModrinthClient modrinth = catalog.getModrinth();
         Dependents dependents = new Dependents(hashes -> modrinth.identify(hashes).join());
         Scopes scopes = new Scopes(catalog, chat, confirmations);
-        Lookup lookup = scopes.here().lookup();
-        Screens screens = scopes.here().screens();
-        Redraw redraw = new Redraw(chat, lookup, screens, this::installs);
-
-        this.installs = new Installs(server, projects, chat, confirmations, lookup, screens, redraw);
 
         this.commands = List.of(
                 new CatalogCommand(catalog),
                 new ListCommand(context, scopes),
                 new InfoCommand(scopes),
                 new VersionsCommand(catalog, context, confirmations, scopes),
-                new InstallCommand(context, chat, installs),
-                new UpdateCommand(server, context, chat, lookup, installs, redraw),
-                new RemoveCommand(server, dependents, context, chat, confirmations, lookup, redraw),
-                new TrashCommand(server, context, chat, confirmations, lookup, scopes, redraw),
-                new SettingsCommand(server, context, lookup, scopes, redraw),
+                new InstallCommand(context, scopes),
+                new UpdateCommand(context, scopes),
+                new RemoveCommand(dependents, context, confirmations, scopes),
+                new TrashCommand(context, confirmations, scopes),
+                new SettingsCommand(context, scopes),
                 new HistoryCommand(context, scopes),
                 new SearchCommand(scopes),
-                new NetworkCommand(context, chat, screens));
-    }
-
-    private Installs installs() {
-        return installs;
+                new NetworkCommand(context, chat, scopes.here().screens()));
     }
 
     /**

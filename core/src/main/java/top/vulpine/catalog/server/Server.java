@@ -7,7 +7,6 @@ import top.vulpine.catalog.jar.model.InstalledJar;
 import top.vulpine.catalog.modrinth.model.ModrinthVersion;
 import top.vulpine.catalog.modrinth.model.ReleaseChannel;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
-import top.vulpine.catalog.trash.TrashBin;
 import top.vulpine.catalog.trash.model.TrashEntry;
 
 import java.util.List;
@@ -45,17 +44,17 @@ public interface Server extends ServerState {
     /**
      * Moves a plugin's jar to the trash and stops tracking it.
      *
-     * @return what was binned, or null if there was no file to bin
+     * @return the removal, or null if there was no file to bin
      */
-    TrashBin.Result uninstall(TrackedPlugin plugin, String by);
+    TrashEntry uninstall(TrackedPlugin plugin, String by);
 
     /**
      * Restores a removed plugin and tracks it again.
      *
-     * @return the plugin Catalog is tracking again, or null if it was never tracked
+     * @return false if it was never tracked
      * @throws InstallException if the jar is gone, or something already occupies its file name
      */
-    TrackedPlugin restore(TrashEntry entry, String by);
+    boolean restore(TrashEntry entry, String by);
 
     /**
      * Deletes one removal permanently.

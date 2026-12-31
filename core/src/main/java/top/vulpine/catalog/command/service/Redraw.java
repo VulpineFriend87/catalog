@@ -7,6 +7,7 @@ import top.vulpine.catalog.command.navigation.Trail;
 import top.vulpine.catalog.platform.Viewer;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
 
+import java.util.List;
 import java.util.function.Supplier;
 
 import static top.vulpine.catalog.command.service.Chat.send;
@@ -16,8 +17,6 @@ import static top.vulpine.catalog.command.service.Chat.send;
  */
 public final class Redraw {
 
-    private final Chat chat;
-
     private final Lookup lookup;
 
     private final Screens screens;
@@ -25,8 +24,7 @@ public final class Redraw {
     /** Read when needed. Installs is built after this. */
     private final Supplier<Installs> installs;
 
-    public Redraw(Chat chat, Lookup lookup, Screens screens, Supplier<Installs> installs) {
-        this.chat = chat;
+    public Redraw(Lookup lookup, Screens screens, Supplier<Installs> installs) {
         this.lookup = lookup;
         this.screens = screens;
         this.installs = installs;
@@ -35,11 +33,9 @@ public final class Redraw {
     /**
      * Draws a screen again with the trail it was opened from.
      *
-     * <p>Blocks, so it must be called off the main thread.</p>
-     *
      * @param data the trail of the screen the button was on, or null
      */
-    public void screen(Viewer viewer, String data) {
+    private void screen(Viewer viewer, String data) {
 
         Screen screen = Screen.parse(Trail.current(data));
 
@@ -51,15 +47,21 @@ public final class Redraw {
     /**
      * Redraws the screen an action was taken on and sends what it did.
      *
+     * <p>Blocks, so it must be called off the main thread.</p>
+     *
      * @param data    what the button carried, or null when the command was typed
      * @param outcome the one line saying what happened
      */
     public void then(Viewer viewer, String data, Component outcome) {
+        then(viewer, data, List.of(outcome));
+    }
 
-        chat.runAsync(viewer, () -> {
-            screen(viewer, Press.screenOf(data));
-            send(viewer, outcome);
-        });
+    /**
+     * @param outcomes the lines saying what happened. Each is sent on its own.
+     */
+    public void then(Viewer viewer, String data, List<Component> outcomes) {
+        screen(viewer, Press.screenOf(data));
+        outcomes.forEach(outcome -> send(viewer, outcome));
     }
 
     private final class Drawing implements Screen.Visitor {

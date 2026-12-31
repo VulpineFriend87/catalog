@@ -53,7 +53,7 @@ public final class HistoryCommand implements OrphanCommand {
 
         scopes.run(caller, scope -> {
 
-            List<HistoryEntry> log = scope.state().history();
+            List<HistoryEntry> log = scope.server().history();
             String projectId = null;
             String label = null;
             StringBuilder command = new StringBuilder("/catalog history");
@@ -94,7 +94,7 @@ public final class HistoryCommand implements OrphanCommand {
             }
 
             scope.screens().show(viewer, HistoryPage.history(entries, Math.max(page, 1), label,
-                    command.toString(), scope.server(), scope.screens().networked()));
+                    command.toString(), scope.name(), scope.screens().networked()));
         });
     }
 

@@ -89,12 +89,29 @@ class CommandPermissionsTest {
         assertTrue(PERMISSIONS.allows(reader, "/catalog on survival info luckperms"));
         assertFalse(PERMISSIONS.allows(reader, "/catalog on survival trash"));
         assertTrue(PERMISSIONS.allows(reader, "/catalog uninstall luckperms"));
-        assertFalse(PERMISSIONS.allows(reader, "/catalog on survival uninstall luckperms"));
+        assertTrue(PERMISSIONS.allows(reader, "/catalog on survival uninstall luckperms"));
+        assertFalse(PERMISSIONS.allows(reader, "/catalog on creative uninstall luckperms"));
+        assertFalse(PERMISSIONS.allows(reader, "/catalog on survival reload"));
 
         assertFalse(PERMISSIONS.allows(reader, "/catalog info luckperms"));
         assertFalse(PERMISSIONS.allows(reader, "/catalog on creative info luckperms"));
         assertTrue(PERMISSIONS.allows(reader, "/catalog on creative"));
         assertFalse(PERMISSIONS.allows(reader, "/catalog on survival"));
+    }
+
+    @Test
+    @DisplayName("knows which commands change a server and which server that is")
+    void acting() {
+
+        assertTrue(PERMISSIONS.acts("/catalog uninstall luckperms"));
+        assertTrue(PERMISSIONS.acts("/catalog on survival uninstall luckperms"));
+        assertTrue(PERMISSIONS.acts("/catalog on survival trash delete all"));
+        assertFalse(PERMISSIONS.acts("/catalog on survival trash --page 2"));
+        assertFalse(PERMISSIONS.acts("/catalog on survival"));
+        assertFalse(PERMISSIONS.acts("/catalog info luckperms"));
+
+        assertEquals("survival", CommandPermissions.serverOf("/catalog on survival list"));
+        assertNull(CommandPermissions.serverOf("/catalog list"));
     }
 
     @Test

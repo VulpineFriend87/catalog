@@ -5,9 +5,7 @@ import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.Suggestion;
-import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,28 +19,17 @@ import revxrsal.commands.command.CommandActor;
 import revxrsal.commands.command.ExecutableCommand;
 import revxrsal.commands.node.ParameterNode;
 import top.vulpine.catalog.command.Commands;
-import top.vulpine.catalog.command.argument.Callers;
 import top.vulpine.catalog.command.navigation.ClickContext;
 import top.vulpine.catalog.config.Config;
-import top.vulpine.catalog.network.Network;
+import top.vulpine.catalog.network.MemoryNetwork;
 import top.vulpine.catalog.platform.FakePlatform;
-import top.vulpine.catalog.platform.Viewer;
 import top.vulpine.commons.log.Logger;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -55,9 +42,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @DisplayName("/catalog on")
 class OnServerTest {
 
-    private final Store network = new Store();
+    private final MemoryNetwork network = new MemoryNetwork();
 
-    private final Console console = new Console();
+    private TestConsole console;
 
     private Lamp<CommandActor> lamp;
 
@@ -78,20 +65,15 @@ class OnServerTest {
             network.inventories.put("survival", new String(in.readAllBytes(), StandardCharsets.UTF_8));
         }
 
-        network.online.add("survival");
+        // The name of this server is taken. It only reads.
+        network.names.addAll(List.of("survival", "lobby"));
 
         // Never started. Only the network is there.
         catalog = new Catalog(new FakePlatform(Path.of("")), Config::new);
         catalog.join(network, "lobby");
 
-        lamp = Lamp.<CommandActor>builder()
-                .accept(new Callers<>(actor -> console))
-                .dependency(Catalog.class, catalog)
-                .build();
-
-        ClickContext clicks = new ClickContext();
-        lamp.register(new Commands(catalog, clicks).registries().toArray());
-        clicks.dispatcher((actor, line) -> lamp.dispatch(actor, line));
+        console = new TestConsole(catalog);
+        lamp = console.lamp();
 
         BrigadierParser<CommandActor, CommandActor> parser = new BrigadierParser<>(new BrigadierConverter<>() {
 
@@ -123,9 +105,7 @@ class OnServerTest {
     }
 
     private String run(String line) {
-        console.lines.clear();
-        lamp.dispatch(console, line);
-        return String.join("\n", console.lines);
+        return console.run(line);
     }
 
     private List<String> complete(String line) {
@@ -133,7 +113,7 @@ class OnServerTest {
     }
 
     @Test
-    @DisplayName("shows another server's plugins without the actions")
+    @DisplayName("shows another server's plugins with its actions")
     void list() {
 
         String shown = run("catalog on survival list");
@@ -143,8 +123,8 @@ class OnServerTest {
         assertTrue(shown.contains("WorldEdit"), shown);
         assertTrue(shown.contains("/catalog on survival history"), shown);
         assertTrue(shown.contains("[/catalog network]"), shown);
-        assertFalse(shown.contains("update all"), shown);
-        assertFalse(shown.contains("uninstall"), shown);
+        assertTrue(shown.contains("[/catalog on survival update all]"), shown);
+        assertTrue(shown.contains("[/catalog on survival track WorldEdit.jar]"), shown);
         assertFalse(shown.contains("Offline"), shown);
 
         assertEquals(shown, run("catalog on survival"));
@@ -168,11 +148,12 @@ class OnServerTest {
 
         String trash = run("catalog on survival trash");
         assertTrue(trash.contains("Vault") && trash.contains("Deleted after 30 days."), trash);
-        assertFalse(trash.contains("restore") || trash.contains("delete"), trash);
+        assertTrue(trash.contains("/catalog on survival trash restore"), trash);
+        assertTrue(trash.contains("/catalog on survival trash delete all"), trash);
 
         String settings = run("catalog on survival settings luckperms");
         assertTrue(settings.contains("LuckPerms · survival") && settings.contains("Soak"), settings);
-        assertFalse(settings.contains("jar is not removed"), settings);
+        assertTrue(settings.contains("/catalog on survival untrack luckperms"), settings);
         assertTrue(settings.contains("/catalog on survival info luckperms"), settings);
     }
 
@@ -184,7 +165,6 @@ class OnServerTest {
 
         for (String line : List.of("list", "list --held", "history", "trash", "settings luckperms")) {
 
-            console.clicks.clear();
             run("catalog on survival " + line);
             assertFalse(console.clicks.isEmpty(), line);
 
@@ -285,15 +265,33 @@ class OnServerTest {
     @DisplayName("an offline server is shown as it was")
     void offline() {
 
-        network.online.clear();
+        network.names.clear();
         String shown = run("catalog on survival list");
 
         assertTrue(shown.contains("Offline. Last seen"), shown);
         assertTrue(shown.contains("LuckPerms"), shown);
+
+        console.player = true;
+
+        for (String line : List.of("list", "trash", "settings luckperms")) {
+
+            run("catalog on survival " + line);
+
+            for (String click : console.clicks) {
+                assertFalse(Commands.PERMISSIONS.acts(click), line + " offers " + click);
+            }
+        }
+
+        for (String line : List.of("uninstall luckperms", "hold luckperms", "update all", "trash delete all",
+                "install luckperms")) {
+            assertEquals("\nsurvival is offline", run("catalog on survival " + line), line);
+        }
+
+        assertEquals(List.of(), network.sent);
     }
 
     @Test
-    @DisplayName("refuses actions, unknown servers and other protocols")
+    @DisplayName("refuses unknown servers and other protocols")
     void refused() {
 
         assertTrue(run("catalog on nowhere list").contains("nowhere is not on the network"));
@@ -312,17 +310,20 @@ class OnServerTest {
         assertEquals(List.of("luckperms"), complete("catalog on survival history --plugin "));
 
         List<String> commands = complete("catalog on survival ");
-        assertTrue(commands.containsAll(List.of("list", "info", "history", "trash", "settings")),
+        assertTrue(commands.containsAll(List.of("list", "info", "history", "trash", "settings", "install")),
                 commands.toString());
-        assertFalse(commands.contains("install") || commands.contains("on"), commands.toString());
-        assertFalse(complete("catalog on survival trash ").contains("restore"));
+        assertFalse(commands.contains("on") || commands.contains("reload"), commands.toString());
+        assertEquals(List.of("all", "LuckPerms"), complete("catalog on survival update "));
+        assertEquals(List.of("WorldEdit"), complete("catalog on survival track W"));
+        assertTrue(complete("catalog on survival trash restore ").contains("Vault"));
     }
 
     @Test
     @DisplayName("Brigadier only knows the commands another server takes")
     void brigadier() throws CommandSyntaxException {
 
-        assertEquals(List.of("history", "info", "list", "search", "settings", "trash", "versions"),
+        assertEquals(List.of("auto", "cancel", "channel", "history", "hold", "info", "install", "list", "search",
+                "settings", "soak", "track", "trash", "unhold", "uninstall", "untrack", "update", "versions"),
                 suggested("catalog on survival "));
         assertEquals(List.of("survival"), suggested("catalog on "));
         assertEquals(List.of("LuckPerms"), suggested("catalog on survival versions Lu"));
@@ -331,8 +332,8 @@ class OnServerTest {
 
         rejected("catalog on survival versions");
         rejected("catalog on survival nonsense");
-        rejected("catalog on survival uninstall luckperms");
-        rejected("catalog on survival trash restore Vault");
+        rejected("catalog on survival reload");
+        rejected("catalog on survival servers luckperms");
         rejected("catalog on");
 
         console.lines.clear();
@@ -355,7 +356,11 @@ class OnServerTest {
         }
 
         for (String line : List.of("list", "info luckperms", "versions luckperms", "settings luckperms", "trash",
-                "history", "search luckperms", "list --held", "trash --page 2")) {
+                "history", "search luckperms", "list --held", "trash --page 2", "install luckperms",
+                "install luckperms 5.5.0 --incompatible", "update all", "cancel luckperms", "uninstall luckperms",
+                "untrack luckperms", "track WorldEdit", "trash restore Vault", "trash delete all",
+                "auto luckperms on", "soak luckperms 2h", "channel luckperms beta", "hold luckperms",
+                "unhold luckperms")) {
             assertTrue(accepted("catalog " + line), line);
             assertTrue(accepted("catalog on survival " + line), line);
         }
@@ -380,134 +385,11 @@ class OnServerTest {
     void unchecked() {
 
         for (String line : List.of("catalog on survival versions", "catalog on survival nonsense",
-                "catalog on survival uninstall luckperms", "catalog nonsense")) {
+                "catalog on survival uninstall", "catalog on survival reload", "catalog nonsense")) {
             String shown = run(line);
             assertFalse(shown.contains("Vulpine") || shown.contains("Catalog ·"), line + "\n" + shown);
             assertFalse(shown.isBlank(), line);
         }
-    }
-
-    /**
-     * The console as Lamp and Catalog see it.
-     */
-    private final class Console implements CommandActor, Viewer {
-
-        private final List<String> lines = new ArrayList<>();
-
-        /** The commands behind the buttons it was sent. */
-        private final List<String> clicks = new ArrayList<>();
-
-        /** Players get buttons. The console gets their commands as text. */
-        private boolean player;
-
-        /** The permissions it holds. */
-        private List<String> nodes = List.of("command", "on");
-
-        @Override
-        public @NotNull String name() {
-            return "CONSOLE";
-        }
-
-        @Override
-        public @NotNull UUID uniqueId() {
-            return new UUID(0, 0);
-        }
-
-        @Override
-        public void sendRawMessage(@NotNull String message) {
-            lines.add(message);
-        }
-
-        @Override
-        public void sendRawError(@NotNull String message) {
-            lines.add(message);
-        }
-
-        @Override
-        public Lamp<?> lamp() {
-            return lamp;
-        }
-
-        @Override
-        public boolean isPlayer() {
-            return player;
-        }
-
-        @Override
-        public void send(Component line) {
-            lines.add(PlainTextComponentSerializer.plainText().serialize(line));
-            collect(line);
-        }
-
-        private void collect(Component component) {
-
-            if (component.clickEvent() != null) {
-                clicks.add(component.clickEvent().value());
-            }
-
-            component.children().forEach(this::collect);
-        }
-
-        @Override
-        public boolean has(String node) {
-            return nodes.stream().anyMatch(held -> node.equals(held) || node.startsWith(held + "."));
-        }
-
-        @Override
-        public boolean hasAny(String node) {
-            return has(node) || nodes.stream().anyMatch(held -> held.startsWith(node + "."));
-        }
-
-    }
-
-    /**
-     * A network in memory that never gives this server its name.
-     */
-    private static final class Store implements Network {
-
-        private final Map<String, String> inventories = new LinkedHashMap<>();
-
-        private final Set<String> online = new HashSet<>();
-
-        @Override
-        public CompletionStage<Boolean> claim(String server, Duration ttl) {
-            return new CompletableFuture<>();
-        }
-
-        @Override
-        public CompletionStage<Boolean> renew(String server, Duration ttl) {
-            return CompletableFuture.completedFuture(true);
-        }
-
-        @Override
-        public CompletionStage<Void> release(String server) {
-            return CompletableFuture.completedFuture(null);
-        }
-
-        @Override
-        public CompletionStage<Void> publish(String server, String inventory) {
-            return CompletableFuture.completedFuture(null);
-        }
-
-        @Override
-        public CompletionStage<Map<String, String>> inventories() {
-            return CompletableFuture.completedFuture(inventories);
-        }
-
-        @Override
-        public CompletionStage<Set<String>> online() {
-            return CompletableFuture.completedFuture(online);
-        }
-
-        @Override
-        public CompletionStage<Duration> ping() {
-            return CompletableFuture.completedFuture(Duration.ZERO);
-        }
-
-        @Override
-        public void close() {
-        }
-
     }
 
 }
