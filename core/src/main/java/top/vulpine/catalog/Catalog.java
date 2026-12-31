@@ -199,7 +199,7 @@ public final class Catalog {
                 () -> configuration.get().tracking.autoTrack, history);
         this.enableCheck = new EnableCheck(platform, library, history, modrinth);
         this.local = new LocalServer(platform, configuration, tracking, library, updates, enableCheck,
-                installer, removals, settings, history, this::changed);
+                installer, removals, settings, history, startedAt, this::changed);
 
         return true;
     }

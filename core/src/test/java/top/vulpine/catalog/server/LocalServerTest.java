@@ -82,7 +82,7 @@ class LocalServerTest {
 
         server = new LocalServer(platform, () -> config, tracking, library, updates,
                 new EnableCheck(platform, library, history, null), installer, removals,
-                new Settings(tracking, config::defaults, history), history, changes::incrementAndGet);
+                new Settings(tracking, config::defaults, history), history, Instant.now(), changes::incrementAndGet);
     }
 
     @Test

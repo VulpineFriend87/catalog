@@ -54,6 +54,26 @@ public interface ServerState {
     List<EnableCheck.Failure> failures();
 
     /**
+     * @return when the server came up
+     */
+    Instant startedAt();
+
+    /**
+     * @return the updates applied since the server came up
+     */
+    List<TrackedPlugin> applied();
+
+    /**
+     * @return the downloaded builds the last start did not take
+     */
+    List<TrackedPlugin> notApplied();
+
+    /**
+     * @return why each automatic update failed by project id
+     */
+    Map<String, String> autoUpdateFailures();
+
+    /**
      * @return the jars Catalog could manage but does not
      */
     List<InstalledJar> untracked();

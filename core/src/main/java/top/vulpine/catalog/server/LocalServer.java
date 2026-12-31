@@ -46,14 +46,17 @@ public final class LocalServer implements Server {
     private final Removals removals;
     private final Settings settings;
     private final History history;
+    private final Instant startedAt;
     private final Runnable changed;
 
     /**
-     * @param changed runs after every action
+     * @param startedAt when this server came up
+     * @param changed   runs after every action
      */
     public LocalServer(Platform platform, Supplier<Config> configuration, TrackingStore tracking,
                        Library library, Updates updates, EnableCheck enableCheck, Installer installer,
-                       Removals removals, Settings settings, History history, Runnable changed) {
+                       Removals removals, Settings settings, History history, Instant startedAt,
+                       Runnable changed) {
         this.platform = platform;
         this.configuration = configuration;
         this.tracking = tracking;
@@ -64,6 +67,7 @@ public final class LocalServer implements Server {
         this.removals = removals;
         this.settings = settings;
         this.history = history;
+        this.startedAt = startedAt;
         this.changed = changed;
     }
 
@@ -104,6 +108,26 @@ public final class LocalServer implements Server {
     @Override
     public List<EnableCheck.Failure> failures() {
         return enableCheck.failures();
+    }
+
+    @Override
+    public Instant startedAt() {
+        return startedAt;
+    }
+
+    @Override
+    public List<TrackedPlugin> applied() {
+        return library.applied();
+    }
+
+    @Override
+    public List<TrackedPlugin> notApplied() {
+        return library.notApplied();
+    }
+
+    @Override
+    public Map<String, String> autoUpdateFailures() {
+        return updates.failures();
     }
 
     @Override

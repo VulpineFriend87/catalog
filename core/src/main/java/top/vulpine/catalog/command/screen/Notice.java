@@ -5,27 +5,31 @@ import java.util.List;
 /**
  * One fact the join message states and the plugins it is about.
  */
-public record Notice(Kind kind, List<Item> plugins) {
+public record Notice(Kind kind, List<Plugin> plugins) {
 
     /**
-     * @param name         the plugin's name
-     * @param detail       the builds involved for the hover, or null
-     * @param reason       why it did not happen for the hover, or null
-     * @param rollback     the command that rolls it back, or null when there is nothing to return to
-     * @param rollbackTo   the build a rollback returns to
-     * @param rollbackGone whether that build was removed from Modrinth
+     * @param places the servers it is true on
      */
-    public record Item(String name, String detail, String reason, String rollback, String rollbackTo,
-                       boolean rollbackGone) {
+    public record Plugin(String name, List<Place> places) {
+    }
 
-        public Item(String name, String detail, String reason) {
-            this(name, detail, reason, null, null, false);
-        }
+    /**
+     * A plugin on one server.
+     *
+     * @param server   the server's name, or null while the network is off
+     * @param detail   the builds involved for the hover, or null
+     * @param reason   why it did not happen for the hover, or null
+     * @param rollback how to undo it, or null when there is nothing to return to
+     */
+    public record Place(String server, String detail, String reason, Rollback rollback) {
+    }
 
-        public Item(String name, String detail) {
-            this(name, detail, null);
-        }
-
+    /**
+     * @param command the command that rolls it back
+     * @param to      the build it returns to
+     * @param gone    whether that build was removed from Modrinth
+     */
+    public record Rollback(String command, String to, boolean gone) {
     }
 
     /**

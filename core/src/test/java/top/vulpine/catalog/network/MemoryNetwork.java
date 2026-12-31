@@ -33,6 +33,11 @@ public final class MemoryNetwork implements Network {
     /** How many of the next messages are lost to an error. */
     public int failing;
 
+    /** The players that left a server. */
+    public final Set<String> left = new HashSet<>();
+
+    private final Set<String> told = new HashSet<>();
+
     private final Map<String, Consumer<String>> mailboxes = new HashMap<>();
 
     /**
@@ -96,6 +101,31 @@ public final class MemoryNetwork implements Network {
     public CompletionStage<Void> receive(String server, Consumer<String> messages) {
         mailboxes.put(server, messages);
         return CompletableFuture.completedFuture(null);
+    }
+
+    @Override
+    public CompletionStage<Void> left(String player, Duration ttl) {
+        left.add(player);
+        return CompletableFuture.completedFuture(null);
+    }
+
+    @Override
+    public CompletionStage<Void> forgetLeft(String player) {
+        left.remove(player);
+        return CompletableFuture.completedFuture(null);
+    }
+
+    @Override
+    public CompletionStage<Boolean> hasLeft(String player) {
+        return CompletableFuture.completedFuture(left.contains(player));
+    }
+
+    @Override
+    public CompletionStage<Set<String>> tell(String player, Set<String> facts, Duration ttl) {
+
+        Set<String> out = new HashSet<>(facts);
+        out.removeIf(fact -> !told.add(player + ":" + fact));
+        return CompletableFuture.completedFuture(out);
     }
 
     @Override

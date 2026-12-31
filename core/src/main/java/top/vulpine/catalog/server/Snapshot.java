@@ -41,6 +41,14 @@ public final class Snapshot implements ServerState {
 
     private List<EnableCheck.Failure> failures;
 
+    private Instant startedAt;
+
+    private List<TrackedPlugin> applied;
+
+    private List<TrackedPlugin> notApplied;
+
+    private Map<String, String> autoUpdateFailures;
+
     private List<InstalledJar> untracked;
 
     private List<HistoryEntry> history;
@@ -52,6 +60,23 @@ public final class Snapshot implements ServerState {
     private int defaultSoakMinutes;
 
     private int trashRetentionDays;
+
+    // An older Catalog does not publish these.
+
+    @Override
+    public List<TrackedPlugin> applied() {
+        return applied == null ? List.of() : applied;
+    }
+
+    @Override
+    public List<TrackedPlugin> notApplied() {
+        return notApplied == null ? List.of() : notApplied;
+    }
+
+    @Override
+    public Map<String, String> autoUpdateFailures() {
+        return autoUpdateFailures == null ? Map.of() : autoUpdateFailures;
+    }
 
     /**
      * @return the server's state right now
@@ -65,6 +90,10 @@ public final class Snapshot implements ServerState {
                 .checkedAt(server.checkedAt())
                 .unreachable(server.unreachable())
                 .failures(server.failures())
+                .startedAt(server.startedAt())
+                .applied(server.applied())
+                .notApplied(server.notApplied())
+                .autoUpdateFailures(server.autoUpdateFailures())
                 .untracked(server.untracked())
                 .history(server.history())
                 .trash(server.trash())

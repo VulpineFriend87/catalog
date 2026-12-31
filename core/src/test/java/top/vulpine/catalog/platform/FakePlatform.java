@@ -19,6 +19,8 @@ public final class FakePlatform implements Platform {
     /** The file names of the enabled plugins. */
     public final Set<String> enabled = new HashSet<>();
 
+    public ServerPlatform type = ServerPlatform.PAPER;
+
     public FakePlatform(Path directory) {
         this.directory = directory;
     }
@@ -30,7 +32,7 @@ public final class FakePlatform implements Platform {
 
     @Override
     public ServerTarget target() {
-        return ServerTarget.builder().platform(ServerPlatform.PAPER).gameVersion("1.21.4").javaVersion(21).build();
+        return ServerTarget.builder().platform(type).gameVersion("1.21.4").javaVersion(21).build();
     }
 
     @Override

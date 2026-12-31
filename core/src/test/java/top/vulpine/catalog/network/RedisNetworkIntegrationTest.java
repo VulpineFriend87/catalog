@@ -10,6 +10,7 @@ import redis.clients.jedis.HostAndPort;
 import redis.clients.jedis.RedisClient;
 
 import java.time.Duration;
+import java.util.Set;
 import java.time.Instant;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -70,7 +71,8 @@ class RedisNetworkIntegrationTest {
                 .hostAndPort(new HostAndPort(address().host(), address().port()))
                 .clientConfig(config.build())
                 .build()) {
-            redis.del("catalog:alive:" + SERVER, "catalog:server:" + SERVER, "catalog:mailbox:" + SERVER);
+            redis.del("catalog:alive:" + SERVER, "catalog:server:" + SERVER, "catalog:mailbox:" + SERVER,
+                    "catalog:left:" + SERVER, "catalog:told:" + SERVER + ":a", "catalog:told:" + SERVER + ":b");
             redis.srem("catalog:servers", SERVER);
         }
     }
@@ -83,6 +85,31 @@ class RedisNetworkIntegrationTest {
         int colon = address.lastIndexOf(':');
         return new RedisNetwork.Address(address.substring(0, colon),
                 Integer.parseInt(address.substring(colon + 1)), "", password, 0, false);
+    }
+
+    @Test
+    @DisplayName("a player that left is remembered for a while")
+    void left() throws InterruptedException {
+
+        assertFalse(network.hasLeft(SERVER).toCompletableFuture().join());
+
+        network.left(SERVER, Duration.ofSeconds(1)).toCompletableFuture().join();
+        assertTrue(network.hasLeft(SERVER).toCompletableFuture().join());
+        Thread.sleep(1500);
+        assertFalse(network.hasLeft(SERVER).toCompletableFuture().join());
+
+        network.left(SERVER, Duration.ofSeconds(30)).toCompletableFuture().join();
+        network.forgetLeft(SERVER).toCompletableFuture().join();
+        assertFalse(network.hasLeft(SERVER).toCompletableFuture().join());
+    }
+
+    @Test
+    @DisplayName("a player is told a fact once")
+    void tell() {
+        assertEquals(Set.of("a"), network.tell(SERVER, Set.of("a"), Duration.ofSeconds(30))
+                .toCompletableFuture().join());
+        assertEquals(Set.of("b"), network.tell(SERVER, Set.of("a", "b"), Duration.ofSeconds(30))
+                .toCompletableFuture().join());
     }
 
     @Test

@@ -119,6 +119,26 @@ public final class SignedNetwork implements Network {
     }
 
     @Override
+    public CompletionStage<Void> left(String player, Duration ttl) {
+        return network.left(player, ttl);
+    }
+
+    @Override
+    public CompletionStage<Void> forgetLeft(String player) {
+        return network.forgetLeft(player);
+    }
+
+    @Override
+    public CompletionStage<Boolean> hasLeft(String player) {
+        return network.hasLeft(player);
+    }
+
+    @Override
+    public CompletionStage<Set<String>> tell(String player, Set<String> facts, Duration ttl) {
+        return network.tell(player, facts, ttl);
+    }
+
+    @Override
     public CompletionStage<Instant> time() {
         return network.time();
     }

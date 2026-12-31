@@ -43,6 +43,7 @@ public final class CatalogPaper extends JavaPlugin {
     private Config configuration;
     private FoliaLib foliaLib;
     private Catalog catalog;
+    private JoinNews news;
 
     @Override
     public void onEnable() {
@@ -96,7 +97,8 @@ public final class CatalogPaper extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new ServerLiterals(catalog), this);
         getServer().getPluginManager().registerEvents(new ServerCompletion(lamp), this);
         getServer().getPluginManager().registerEvents(new ServerStarted(catalog.getEnableCheck()), this);
-        getServer().getPluginManager().registerEvents(new JoinNotifier(new JoinNews(catalog)), this);
+        this.news = new JoinNews(catalog);
+        getServer().getPluginManager().registerEvents(new JoinNotifier(news), this);
 
         Logger.debug(CatalogAction.SETUP, "Initializing metrics...");
         new Metrics(this, PLUGIN_ID);
@@ -108,6 +110,10 @@ public final class CatalogPaper extends JavaPlugin {
         // Everything below needs Adventure. A refused start never loads it.
         if (!started) {
             return;
+        }
+
+        if (news != null) {
+            news.stop();
         }
 
         if (catalog != null) {

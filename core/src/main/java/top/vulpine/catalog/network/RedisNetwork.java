@@ -37,7 +37,8 @@ import java.util.function.Supplier;
  * <p>{@code catalog:servers} is the set of every name that published. {@code catalog:server:<name>}
  * holds an inventory for {@link #keep} after its server's last renewal. {@code catalog:alive:<name>}
  * expires unless its server renews it. {@code catalog:mailbox:<name>} is a stream of the messages
- * for a server.</p>
+ * for a server. {@code catalog:left:<player>} and {@code catalog:told:<player>:<fact>} expire on their
+ * own.</p>
  */
 public final class RedisNetwork implements Network {
 
@@ -302,6 +303,47 @@ public final class RedisNetwork implements Network {
     }
 
     @Override
+    public CompletionStage<Void> left(String player, Duration ttl) {
+
+        return run(() -> {
+            redis.set(left(player), "1", SetParams.setParams().ex(ttl.toSeconds()));
+            return null;
+        });
+    }
+
+    @Override
+    public CompletionStage<Void> forgetLeft(String player) {
+
+        return run(() -> {
+            redis.del(left(player));
+            return null;
+        });
+    }
+
+    @Override
+    public CompletionStage<Boolean> hasLeft(String player) {
+        return run(() -> redis.exists(left(player)));
+    }
+
+    @Override
+    public CompletionStage<Set<String>> tell(String player, Set<String> facts, Duration ttl) {
+
+        return run(() -> {
+
+            Set<String> out = new HashSet<>();
+
+            for (String fact : facts) {
+                if ("OK".equals(redis.set("catalog:told:" + player + ":" + fact, "1",
+                        SetParams.setParams().nx().ex(ttl.toSeconds())))) {
+                    out.add(fact);
+                }
+            }
+
+            return out;
+        });
+    }
+
+    @Override
     public CompletionStage<Instant> time() {
 
         return run(() -> {
@@ -365,6 +407,10 @@ public final class RedisNetwork implements Network {
 
     private static String inventory(String server) {
         return "catalog:server:" + server;
+    }
+
+    private static String left(String player) {
+        return "catalog:left:" + player;
     }
 
     private static String mailbox(String server) {

@@ -4,6 +4,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import top.vulpine.catalog.command.service.JoinNews;
 
 /**
@@ -22,6 +23,11 @@ public final class JoinNotifier implements Listener {
 
         Player player = event.getPlayer();
         news.greet(new PaperViewer(player), player::isOnline);
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        news.left(event.getPlayer().getName());
     }
 
 }

@@ -62,6 +62,28 @@ public interface Network extends AutoCloseable {
     CompletionStage<Void> receive(String server, Consumer<String> messages);
 
     /**
+     * Remembers for {@code ttl} that a player left a server.
+     */
+    CompletionStage<Void> left(String player, Duration ttl);
+
+    /**
+     * Forgets that a player left a server.
+     */
+    CompletionStage<Void> forgetLeft(String player);
+
+    /**
+     * @return whether it is remembered that a player left a server
+     */
+    CompletionStage<Boolean> hasLeft(String player);
+
+    /**
+     * Remembers for {@code ttl} what a player is told.
+     *
+     * @return the facts the player had not been told
+     */
+    CompletionStage<Set<String>> tell(String player, Set<String> facts, Duration ttl);
+
+    /**
      * @return the time on the one clock every server reads
      */
     CompletionStage<Instant> time();
