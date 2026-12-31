@@ -8,6 +8,7 @@ dependencies {
     implementation(project(":core"))
 
     implementation(libs.okaeri.yaml.snakeyaml)
+    implementation(libs.bstats.velocity)
     implementation(libs.commons)
     implementation(libs.lamp.common)
     implementation(libs.jedis) {

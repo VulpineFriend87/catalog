@@ -10,6 +10,7 @@ import com.velocitypowered.api.proxy.ProxyServer;
 import eu.okaeri.configs.ConfigManager;
 import eu.okaeri.configs.yaml.snakeyaml.YamlSnakeYamlConfigurer;
 import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
+import org.bstats.velocity.Metrics;
 import revxrsal.commands.Lamp;
 import revxrsal.commands.command.CommandPermission;
 import revxrsal.commands.velocity.VelocityLamp;
@@ -34,21 +35,26 @@ import java.nio.file.Path;
  */
 public final class CatalogVelocity {
 
+    private static final int PLUGIN_ID = 36384;
+
     private final ProxyServer server;
     private final ComponentLogger componentLogger;
     private final Path dataFolder;
     private final PluginContainer container;
+    private final Metrics.Factory metrics;
 
     private Config configuration;
     private Catalog catalog;
 
     @Inject
     public CatalogVelocity(ProxyServer server, ComponentLogger componentLogger,
-                           @DataDirectory Path dataFolder, PluginContainer container) {
+                           @DataDirectory Path dataFolder, PluginContainer container,
+                           Metrics.Factory metrics) {
         this.server = server;
         this.componentLogger = componentLogger;
         this.dataFolder = dataFolder.toAbsolutePath();
         this.container = container;
+        this.metrics = metrics;
     }
 
     @Subscribe
@@ -87,6 +93,9 @@ public final class CatalogVelocity {
 
         // Every plugin is loaded by now.
         catalog.getEnableCheck().started();
+
+        Logger.debug(CatalogAction.SETUP, "Initializing metrics...");
+        metrics.make(this, PLUGIN_ID);
     }
 
     @Subscribe
