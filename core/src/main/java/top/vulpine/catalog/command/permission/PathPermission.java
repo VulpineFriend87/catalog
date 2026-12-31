@@ -15,7 +15,7 @@ import java.util.function.Function;
 /**
  * What Lamp asks before it shows or runs one path of a command.
  *
- * <p>A path with {@code <server>} is shown to who may run it on at least one server. The server
+ * <p>A path for other servers is shown to who may run it on at least one server. The server
  * itself is checked with {@link #allowsOn} once it is read.</p>
  */
 public final class PathPermission<A extends CommandActor> implements CommandPermission<A> {
@@ -26,8 +26,8 @@ public final class PathPermission<A extends CommandActor> implements CommandPerm
 
     private final Lamp<A> lamp;
 
-    /** Whether the path has {@code <server>}. Lamp only tells once the command is registered. */
-    private volatile boolean namesServer;
+    /** Whether the path is for other servers. Lamp only tells once the command is registered. */
+    private volatile boolean otherServers;
 
     /**
      * @param node    the node on the command's {@link RequiresPermission}
@@ -40,22 +40,40 @@ public final class PathPermission<A extends CommandActor> implements CommandPerm
     }
 
     /**
-     * Reads from a command's path whether it names a server.
+     * Reads from a command's path whether it is for other servers.
      */
     public static void registered(ExecutableCommand<?> command) {
         if (command.permission() instanceof PathPermission<?> permission) {
-            permission.namesServer = command.parameters().values().stream()
-                    .anyMatch(parameter -> parameter.type() == Caller.class);
+            permission.otherServers = command.parameters().values().stream()
+                    .anyMatch(parameter -> parameter.type() == Caller.class) || onEveryServer(command);
         }
+    }
+
+    /**
+     * @return whether the command's path is one for every server
+     */
+    public static boolean onEveryServer(ExecutableCommand<?> command) {
+        return Catalog.EVERY_SERVER.equals(CommandPermissions.serverOf(command.path()));
     }
 
     /**
      * @param server the server the command is about, or null for this one
      * @return whether the actor may run the command on that server
      */
-    @SuppressWarnings("unchecked")
     public static <A extends CommandActor> boolean allowsOn(ExecutableCommand<A> command, A actor, String server) {
-        return ((PathPermission<A>) command.permission()).allowsOn(actor, server);
+        return of(command).allowsOn(actor, server);
+    }
+
+    /**
+     * @return the viewer of the actor that runs or completes a command
+     */
+    public static <A extends CommandActor> Viewer viewer(ExecutableCommand<A> command, A actor) {
+        return of(command).viewers.apply(actor);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <A extends CommandActor> PathPermission<A> of(ExecutableCommand<A> command) {
+        return (PathPermission<A>) command.permission();
     }
 
     private boolean allowsOn(A actor, String server) {
@@ -65,7 +83,7 @@ public final class PathPermission<A extends CommandActor> implements CommandPerm
     @Override
     public boolean isExecutableBy(@NotNull A actor) {
 
-        List<String> servers = namesServer ? catalog().knownServers() : List.of();
+        List<String> servers = otherServers ? catalog().knownServers() : List.of();
 
         return servers.isEmpty() ? allowsOn(actor, null)
                 : servers.stream().anyMatch(server -> allowsOn(actor, catalog().elsewhere(server)));

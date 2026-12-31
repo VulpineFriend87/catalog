@@ -94,6 +94,7 @@ public final class CatalogPaper extends JavaPlugin {
         clicks.dispatcher((actor, line) -> lamp.dispatch((BukkitCommandActor) actor, line));
 
         getServer().getPluginManager().registerEvents(new ServerLiterals(catalog), this);
+        getServer().getPluginManager().registerEvents(new ServerCompletion(lamp), this);
         getServer().getPluginManager().registerEvents(new ServerStarted(catalog.getEnableCheck()), this);
         getServer().getPluginManager().registerEvents(new JoinNotifier(new JoinNews(catalog)), this);
 

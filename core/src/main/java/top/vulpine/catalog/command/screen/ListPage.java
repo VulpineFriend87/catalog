@@ -19,7 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.StringJoiner;
+import java.util.stream.Collectors;
 
 import static top.vulpine.catalog.command.screen.widget.Format.*;
 import static top.vulpine.catalog.command.screen.widget.Palette.*;
@@ -69,24 +69,12 @@ public final class ListPage {
         out.add(header(server, plugins.size(), updates.size()));
 
         if (!filters.isEmpty()) {
-
-            StringJoiner shown = new StringJoiner(", ");
-
-            for (ListFilter filter : filters) {
-                shown.add(filter.label());
-            }
-
-            out.add(filtersLine(shown.toString(), from(on("/catalog list", server), screen)));
+            out.add(filtersLine(filters, server, screen));
         }
 
         if (state.unreachable() != null) {
-
-            Component reason = Component.text(state.unreachable(), TEXT);
-
             out.add(Component.empty());
-            out.add(Component.text(INDENT + "(" + (state.checkedAt() == null ? "never checked"
-                            : "last checked " + ago(state.checkedAt())) + ")", DANGER)
-                    .hoverEvent(HoverEvent.showText(reason)));
+            out.add(unreachable(state, ""));
         }
 
         out.add(Component.empty());
@@ -131,7 +119,7 @@ public final class ListPage {
     /**
      * @param server the server's name, or null for this one
      */
-    private static Component header(String server, int plugins, long updates) {
+    static Component header(String server, int plugins, long updates) {
 
         TextComponent.Builder header = head("Catalog", server);
 
@@ -145,6 +133,25 @@ public final class ListPage {
         }
 
         return header.build();
+    }
+
+    /**
+     * When Modrinth was last reached. The hover says why it was not since.
+     *
+     * @param prefix what goes before it in the brackets
+     */
+    static Component unreachable(ServerState state, String prefix) {
+        return Component.text(INDENT + "(" + prefix + (state.checkedAt() == null ? "never checked"
+                        : "last checked " + ago(state.checkedAt())) + ")", DANGER)
+                .hoverEvent(HoverEvent.showText(Component.text(state.unreachable(), TEXT)));
+    }
+
+    /**
+     * @param server the server the list is about, or null for this one
+     */
+    static Component filtersLine(Set<ListFilter> filters, String server, String screen) {
+        return filtersLine(filters.stream().map(ListFilter::label).collect(Collectors.joining(", ")),
+                from(on("/catalog list", server), screen));
     }
 
     public static Component filtersLine(String shown, String clear) {

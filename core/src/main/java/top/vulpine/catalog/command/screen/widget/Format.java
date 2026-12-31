@@ -5,6 +5,7 @@ import top.vulpine.catalog.tracking.model.TrackedPlugin;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 
 /**
  * Numbers, times and names as screens write them.
@@ -28,6 +29,14 @@ public final class Format {
 
     public static String quoted(String value) {
         return value.contains(" ") ? "\"" + value + "\"" : value;
+    }
+
+    /**
+     * @param shown how many names are written before the rest are counted
+     */
+    public static String names(List<String> names, int shown) {
+        return String.join(", ", names.subList(0, Math.min(names.size(), shown)))
+                + (names.size() > shown ? " and " + (names.size() - shown) + " more" : "");
     }
 
     public static String soakLabel(int minutes) {

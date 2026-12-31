@@ -19,6 +19,7 @@ import top.vulpine.catalog.trash.model.TrashEntry;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -192,13 +193,17 @@ public final class Suggestions {
 
     }
 
+    static Collection<String> servers(Catalog catalog, Viewer viewer, StringStream input) {
+        return matching(input, servers(catalog, viewer));
+    }
+
     /**
      * The servers the viewer may run at least one command on.
      */
-    static Collection<String> servers(Catalog catalog, Viewer viewer, StringStream input) {
-        return matching(input, catalog.knownServers().stream()
+    static List<String> servers(Catalog catalog, Viewer viewer) {
+        return catalog.knownServers().stream()
                 .filter(server -> CommandPermissions.allowsAnyOn(viewer, catalog.elsewhere(server)))
-                .toList());
+                .toList();
     }
 
     /**
@@ -293,6 +298,18 @@ public final class Suggestions {
             return List.copyOf(field.apply(catalog.getLocal()));
         }
 
+        if (words[2].equalsIgnoreCase(Catalog.EVERY_SERVER)) {
+
+            String chosen = ChosenServers.current();
+
+            return catalog.known().stream()
+                    .filter(peer -> peer.state() != null && ChosenServers.include(chosen, peer.name())
+                            && PathPermission.allowsOn(context.command(), context.actor(),
+                            catalog.elsewhere(peer.name())))
+                    .flatMap(peer -> field.apply(peer.state()).stream())
+                    .toList();
+        }
+
         String server = catalog.elsewhere(words[2]);
 
         if (!PathPermission.allowsOn(context.command(), context.actor(), server)) {
@@ -318,7 +335,7 @@ public final class Suggestions {
 
     private static List<String> names(ExecutionContext<CommandActor> context, Predicate<TrackedPlugin> filter) {
 
-        List<String> names = new ArrayList<>();
+        Set<String> names = new LinkedHashSet<>();
 
         for (TrackedPlugin tracked : read(context, ServerState::plugins)) {
 
@@ -327,7 +344,7 @@ public final class Suggestions {
             }
         }
 
-        return names;
+        return new ArrayList<>(names);
     }
 
     /**

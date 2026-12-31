@@ -2,6 +2,8 @@ package top.vulpine.catalog.command.permission;
 
 import net.kyori.adventure.text.Component;
 import revxrsal.commands.annotation.Subcommand;
+import top.vulpine.catalog.Catalog;
+import top.vulpine.catalog.command.argument.ChosenServers;
 import top.vulpine.catalog.command.navigation.ClickContext;
 import top.vulpine.catalog.command.screen.widget.Widgets;
 import top.vulpine.catalog.platform.Viewer;
@@ -31,6 +33,9 @@ public final class CommandPermissions {
     /** The start of a path that names a server. */
     private static final String ON = "on <server>";
 
+    /** The start of a path for every server. */
+    private static final String ON_EVERY = "on " + Catalog.EVERY_SERVER;
+
     /** The names the command answers to. */
     private final Set<String> roots;
 
@@ -40,14 +45,18 @@ public final class CommandPermissions {
     /** The subcommand paths that also exist after {@link #ON}. */
     private final Set<String> anyServer;
 
+    /** The subcommand paths that also exist after {@link #ON_EVERY}. */
+    private final Set<String> everyServer;
+
     /** The paths in {@link #nodes} that change the server they are about. */
     private final Set<String> acting;
 
     private CommandPermissions(Set<String> roots, Map<String, String> nodes, Set<String> anyServer,
-                               Set<String> acting) {
+                               Set<String> everyServer, Set<String> acting) {
         this.roots = Set.copyOf(roots);
         this.nodes = Map.copyOf(nodes);
         this.anyServer = Set.copyOf(anyServer);
+        this.everyServer = Set.copyOf(everyServer);
         this.acting = Set.copyOf(acting);
     }
 
@@ -66,6 +75,7 @@ public final class CommandPermissions {
 
         Map<String, String> nodes = new HashMap<>();
         Set<String> anyServer = new HashSet<>();
+        Set<String> everyServer = new HashSet<>();
         Set<String> acting = new HashSet<>();
 
         for (Class<?> type : commands) {
@@ -87,7 +97,9 @@ public final class CommandPermissions {
                 for (String path : subcommand.value()) {
                     if (path.startsWith(ON + " ")) {
                         anyServer.add(path.substring(ON.length() + 1));
-                    } else {
+                    } else if (path.startsWith(ON_EVERY + " ")) {
+                        everyServer.add(path.substring(ON_EVERY.length() + 1));
+                    } else if (!path.equals(ON_EVERY)) {
                         nodes.put(path.equals(ON) ? "on" : path, permission.value());
 
                         if (permission.acts()) {
@@ -98,7 +110,7 @@ public final class CommandPermissions {
             }
         }
 
-        return new CommandPermissions(names, nodes, anyServer, acting);
+        return new CommandPermissions(names, nodes, anyServer, everyServer, acting);
     }
 
     /**
@@ -129,21 +141,37 @@ public final class CommandPermissions {
     }
 
     /**
-     * @return the server a command names after {@code on}, or null for none
+     * @return the server or servers a command names after {@code on}, or null for none
      */
     public static String serverOf(String command) {
         return serverOf(words(command));
     }
 
     private static String serverOf(String[] words) {
-        return words.length > 2 && words[1].equals("on") ? words[2] : null;
+        return words.length > 2 && words[1].equals("on")
+                ? String.join(" ", Arrays.copyOfRange(words, 2, afterServers(words))) : null;
+    }
+
+    /**
+     * Where the servers after {@code on} end.
+     */
+    private static int afterServers(String[] words) {
+
+        int end = 3;
+
+        while (end + 1 < words.length && words[end].equals(ChosenServers.AND)) {
+            end += 2;
+        }
+
+        return end;
     }
 
     /**
      * The command inside {@code /catalog on <server>}.
      */
     private static String[] inner(String[] words) {
-        return Stream.concat(Stream.of(words[0]), Arrays.stream(words).skip(3)).toArray(String[]::new);
+        return Stream.concat(Stream.of(words[0]), Arrays.stream(words).skip(afterServers(words)))
+                .toArray(String[]::new);
     }
 
     /**
@@ -162,12 +190,39 @@ public final class CommandPermissions {
             return viewer.hasAny(REMOTE);
         }
 
+        // The servers themselves are checked by allowsSomewhere.
+        if (ChosenServers.areSeveral(serverOf(words))) {
+            return words.length == afterServers(words) || everyServer.contains(path(inner(words)));
+        }
+
         if (words.length == 3) {
             return allowsOn(viewer, words[2], node);
         }
 
         String inner = String.join(" ", inner(words));
         return runsOnAnyServer(inner) && allowsOn(viewer, words[2], nodeFor(inner));
+    }
+
+    /**
+     * @param command a command with or without {@code on}
+     * @return whether the viewer may run it. One for every server takes the permission on one of them.
+     * One for chosen servers takes it on each.
+     */
+    public boolean allowsSomewhere(Viewer viewer, String command, Catalog catalog) {
+
+        String[] words = words(command);
+
+        String servers = serverOf(words);
+
+        if (!allows(viewer, command) || !ChosenServers.areSeveral(servers)) {
+            return allows(viewer, command);
+        }
+
+        String node = words.length == afterServers(words) ? nodes.get("on") : nodes.get(path(inner(words)));
+        List<String> chosen = ChosenServers.names(servers);
+        Predicate<String> there = server -> allowsOn(viewer, catalog.elsewhere(server), node);
+        return chosen.isEmpty() ? catalog.knownServers().stream().anyMatch(there)
+                : chosen.stream().allMatch(there);
     }
 
     /**
@@ -178,7 +233,8 @@ public final class CommandPermissions {
     public static boolean allowsOn(Viewer viewer, String server, String node) {
 
         if (server != null) {
-            return viewer.has(REMOTE + "." + server + node.substring(ANY.length()));
+            return node.equals(ANY) ? allowsAnyOn(viewer, server)
+                    : viewer.has(REMOTE + "." + server + node.substring(ANY.length()));
         }
 
         return node.equals(ANY) ? viewer.hasAny(ANY) || viewer.hasAny(REMOTE) : viewer.has(node);

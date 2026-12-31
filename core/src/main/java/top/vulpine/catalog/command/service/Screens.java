@@ -177,7 +177,8 @@ public final class Screens {
         }
 
         send(viewer, NetworkPage.network(catalog.ping(), peers(), catalog.getServerName(),
-                catalog.getPlatform().version()));
+                catalog.getPlatform().version()),
+                command -> Commands.PERMISSIONS.allowsSomewhere(viewer, command, catalog));
     }
 
     /**

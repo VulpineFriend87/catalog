@@ -125,12 +125,9 @@ public final class Scopes {
             return here;
         }
 
-        List<Peer> peers;
+        List<Peer> peers = peers(viewer);
 
-        try {
-            peers = catalog.peers();
-        } catch (RuntimeException e) {
-            send(viewer, Outcomes.networkUnreachable(Errors.rootMessage(e)));
+        if (peers == null) {
             return null;
         }
 
@@ -144,6 +141,37 @@ public final class Scopes {
         if (peer.state() == null) {
             send(viewer, Outcomes.unreadableServer(name, peer.inventory().catalog()));
             return null;
+        }
+
+        return scope(peer);
+    }
+
+    /**
+     * The servers on the network. Tells the viewer when it cannot be read.
+     *
+     * <p>Blocks, so it must be called off the main thread.</p>
+     *
+     * @return the servers, or null when the network cannot be read
+     */
+    List<Peer> peers(Viewer viewer) {
+
+        try {
+            return catalog.peers();
+        } catch (RuntimeException e) {
+            send(viewer, Outcomes.networkUnreachable(Errors.rootMessage(e)));
+            return null;
+        }
+    }
+
+    /**
+     * @param peer a server this Catalog can read
+     */
+    Scope scope(Peer peer) {
+
+        String name = catalog.elsewhere(peer.name());
+
+        if (name == null) {
+            return here;
         }
 
         Server server = new RemoteServer(peer.state(), () -> published(peer),

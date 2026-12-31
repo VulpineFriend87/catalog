@@ -23,7 +23,6 @@ import top.vulpine.catalog.tracking.model.TrackedPlugin;
 import top.vulpine.catalog.update.model.UpdateCandidate;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -232,32 +231,78 @@ public final class Installs {
      */
     public void updateAll(Viewer viewer, String data) {
 
-        server.refreshUpdates();
-        Collection<UpdateCandidate> candidates = server.updates().values();
+        Staged done = stageAll(viewer);
 
-        if (candidates.isEmpty()) {
+        if (done.count() == 0 && done.failures().isEmpty()) {
             send(viewer, Outcomes.upToDate());
             return;
         }
 
+        List<Component> outcomes = new ArrayList<>();
+
+        if (done.count() > 0) {
+            outcomes.add(Outcomes.stagedAll(done.count()));
+        }
+
+        outcomes.addAll(done.failures());
+        redraw.then(viewer, data, outcomes);
+    }
+
+    /**
+     * What came of downloading every open update.
+     *
+     * @param count    how many were downloaded
+     * @param failures why the others were not
+     */
+    record Staged(int count, List<Component> failures) {
+
+        /**
+         * @return the lines saying it next to the server's name
+         */
+        List<Component> lines() {
+
+            List<Component> lines = new ArrayList<>();
+
+            if (count > 0 || failures.isEmpty()) {
+                lines.add(count > 0 ? Outcomes.downloaded(count) : Outcomes.upToDate());
+            }
+
+            lines.addAll(failures);
+            return lines;
+        }
+
+    }
+
+    /**
+     * Downloads every open update without asking or drawing anything.
+     *
+     * @throws NetworkException if the server did not answer the first one
+     */
+    Staged stageAll(Viewer viewer) {
+
+        server.refreshUpdates();
+
         int staged = 0;
         List<Component> failures = new ArrayList<>();
 
-        for (UpdateCandidate candidate : candidates) {
+        for (UpdateCandidate candidate : server.updates().values()) {
 
             try {
 
-                List<DependencyResolver.Requirement> missing = projects.missingFor(candidate.version());
+                Component refused = stage(viewer, candidate);
 
-                if (!missing.isEmpty()) {
-                    failures.add(Outcomes.needsDependencies(candidate.plugin().displayName(), missing.size()));
-                    continue;
+                if (refused == null) {
+                    staged++;
+                } else {
+                    failures.add(refused);
                 }
 
-                server.stage(candidate.plugin(), candidate.version(), Event.UPDATE_STAGED, viewer.name());
-                staged++;
-
             } catch (NetworkException e) {
+
+                if (staged == 0 && failures.isEmpty()) {
+                    throw e;
+                }
+
                 // The server would not answer the rest either.
                 failures.add(Outcomes.failed(Errors.rootMessage(e)));
                 break;
@@ -267,14 +312,41 @@ public final class Installs {
             }
         }
 
-        List<Component> outcomes = new ArrayList<>();
+        return new Staged(staged, failures);
+    }
 
-        if (staged > 0) {
-            outcomes.add(Outcomes.stagedAll(staged));
+    /**
+     * Downloads the update for one plugin without asking.
+     *
+     * @return what happened
+     */
+    public Component stageUpdate(Viewer viewer, TrackedPlugin tracked) {
+
+        UpdateCandidate candidate = candidateFor(tracked);
+
+        if (candidate == null) {
+            return Outcomes.noUpdate(tracked.displayName());
         }
 
-        outcomes.addAll(failures);
-        redraw.then(viewer, data, outcomes);
+        Component refused = stage(viewer, candidate);
+        return refused != null ? refused : Outcomes.staged(tracked.displayName(), candidate.to());
+    }
+
+    /**
+     * Downloads an update that has everything it requires.
+     *
+     * @return why it was not downloaded, or null when it was
+     */
+    private Component stage(Viewer viewer, UpdateCandidate candidate) {
+
+        List<DependencyResolver.Requirement> missing = projects.missingFor(candidate.version());
+
+        if (!missing.isEmpty()) {
+            return Outcomes.needsDependencies(candidate.plugin().displayName(), missing.size());
+        }
+
+        server.stage(candidate.plugin(), candidate.version(), Event.UPDATE_STAGED, viewer.name());
+        return null;
     }
 
     /**

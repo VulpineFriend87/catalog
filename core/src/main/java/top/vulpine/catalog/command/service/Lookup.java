@@ -233,9 +233,15 @@ public final class Lookup {
      * query.</p>
      */
     public TrackedPlugin resolve(String query) {
+        return resolve(server.plugins(), query);
+    }
+
+    /**
+     * Finds one of several plugins as {@link #resolve(String)} does.
+     */
+    static TrackedPlugin resolve(List<TrackedPlugin> all, String query) {
 
         String wanted = ClickContext.strip(query).toLowerCase(Locale.ROOT);
-        List<TrackedPlugin> all = server.plugins();
 
         for (TrackedPlugin tracked : all) {
             if (wanted.equalsIgnoreCase(tracked.displayName())

@@ -10,6 +10,7 @@ import top.vulpine.catalog.command.argument.Suggestions;
 import top.vulpine.catalog.command.navigation.ClickContext;
 import top.vulpine.catalog.command.permission.RequiresPermission;
 import top.vulpine.catalog.command.screen.Outcomes;
+import top.vulpine.catalog.command.service.Everywhere;
 import top.vulpine.catalog.command.service.Scopes;
 import top.vulpine.catalog.platform.Viewer;
 
@@ -24,12 +25,15 @@ public final class UpdateCommand implements OrphanCommand {
 
     private final Scopes scopes;
 
-    public UpdateCommand(ClickContext context, Scopes scopes) {
+    private final Everywhere everywhere;
+
+    public UpdateCommand(ClickContext context, Scopes scopes, Everywhere everywhere) {
         this.context = context;
         this.scopes = scopes;
+        this.everywhere = everywhere;
     }
 
-    @Subcommand({"update", "on <server> update"})
+    @Subcommand({"update", "on <server> update", "on all update"})
     @Description("Download an update and apply it at the next restart")
     @RequiresPermission(value = "command.update", acts = true)
     public void update(Caller caller,
@@ -38,6 +42,18 @@ public final class UpdateCommand implements OrphanCommand {
         Viewer viewer = caller.viewer();
         String wanted = ClickContext.strip(query);
         String data = context.take(viewer);
+
+        if (caller.several()) {
+
+            if (wanted.equalsIgnoreCase("all")) {
+                everywhere.updateAll(caller, data);
+            } else {
+                everywhere.change(caller, wanted, data,
+                        (scope, tracked) -> scope.installs().stageUpdate(viewer, tracked));
+            }
+
+            return;
+        }
 
         if (wanted.equalsIgnoreCase("all")) {
             scopes.act(caller, scope -> scope.installs().updateAll(viewer, data));

@@ -7,6 +7,7 @@ import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import top.vulpine.catalog.command.Commands;
+import top.vulpine.catalog.command.argument.ChosenServers;
 import top.vulpine.catalog.command.navigation.ClickContext;
 import top.vulpine.catalog.command.navigation.Press;
 import top.vulpine.catalog.command.navigation.Screen;
@@ -110,7 +111,8 @@ public final class Widgets {
      * @param server the server it shows, or null for this one
      */
     public static Component where(String server) {
-        return server == null ? Component.empty() : Component.text(" · " + server, BRAND);
+        return server == null ? Component.empty()
+                : Component.text(" · " + ChosenServers.shown(server), BRAND);
     }
 
     /**

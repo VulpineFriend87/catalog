@@ -3,7 +3,6 @@ package top.vulpine.catalog.paper;
 import com.destroystokyo.paper.event.brigadier.AsyncPlayerSendCommandsEvent;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.tree.CommandNode;
-import com.mojang.brigadier.tree.LiteralCommandNode;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import top.vulpine.catalog.Catalog;
@@ -34,7 +33,7 @@ public final class ServerLiterals implements Listener {
         Viewer viewer = new PaperViewer(event.getPlayer());
 
         name(event.getCommandNode(), catalog.knownServers(), (server, command) -> Commands.PERMISSIONS
-                .allows(viewer, Widgets.on("/catalog " + command, catalog.elsewhere(server))));
+                .allowsSomewhere(viewer, Widgets.on("/catalog " + command, catalog.elsewhere(server)), catalog));
     }
 
     /**
@@ -42,48 +41,35 @@ public final class ServerLiterals implements Listener {
      *
      * @param allowed whether the player may run a command on a server
      */
-    static <S> void name(CommandNode<S> root, List<String> servers, BiPredicate<String, String> allowed) {
+    static <S> void name(CommandNode<S> commands, List<String> servers, BiPredicate<String, String> allowed) {
 
         if (servers.isEmpty()) {
             return;
         }
 
+        CommandNode<S> named = null;
+
         for (String command : Commands.ROOTS) {
-            nameIn(root.getChild(command), servers, allowed);
-            nameIn(root.getChild(NAMESPACE + command), servers, allowed);
-        }
-    }
+            for (String name : List.of(command, NAMESPACE + command)) {
 
-    private static <S> void nameIn(CommandNode<S> command, List<String> servers,
-                                   BiPredicate<String, String> allowed) {
+                CommandNode<S> root = commands.getChild(name);
+                CommandNode<S> on = root == null ? null : root.getChild("on");
 
-        CommandNode<S> on = command == null ? null : command.getChild("on");
-        CommandNode<S> argument = on == null ? null : on.getChild("server");
+                if (on == null || on.getChild("server") == null) {
+                    continue;
+                }
 
-        if (argument == null) {
-            return;
-        }
+                // Every name of the command takes the same words.
+                if (named == null) {
+                    named = LiteralArgumentBuilder.<S>literal("on").requires(on.getRequirement()).build();
+                    new ServerWords<>(servers, on.getChild("server"), on.getChild(Catalog.EVERY_SERVER), allowed)
+                            .addTo(named);
+                }
 
-        CommandNode<S> named = LiteralArgumentBuilder.<S>literal("on").requires(on.getRequirement()).build();
-
-        for (String server : servers) {
-
-            LiteralCommandNode<S> word = LiteralArgumentBuilder.<S>literal(server)
-                    .requires(argument.getRequirement())
-                    .executes(allowed.test(server, "list") ? argument.getCommand() : null)
-                    .build();
-
-            argument.getChildren().stream()
-                    .filter(child -> allowed.test(server, child.getName()))
-                    .forEach(word::addChild);
-
-            if (word.getCommand() != null || !word.getChildren().isEmpty()) {
-                named.addChild(word);
+                root.getChildren().remove(on);
+                root.addChild(named);
             }
         }
-
-        command.getChildren().remove(on);
-        command.addChild(named);
     }
 
 }

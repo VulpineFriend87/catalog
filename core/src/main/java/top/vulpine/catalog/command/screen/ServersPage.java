@@ -50,15 +50,7 @@ public final class ServersPage {
 
         for (Peer peer : ordered(peers, self)) {
 
-            TrackedPlugin plugin = find(peer.state(), project);
-            UpdateCandidate update = update(peer.state(), project);
-
-            hover.append(Component.newline())
-                    .append(Component.text("  " + peer.name() + "  ", TEXT))
-                    .append(Component.text(peer.state() == null ? "not compatible"
-                            : plugin == null ? "not installed" : String.valueOf(plugin.versionNumber()), MUTED))
-                    .append(update == null ? Component.empty() : Component.text("  ↑ " + update.to(), BRAND))
-                    .append(peer.online() ? Component.empty() : Component.text("  offline", MUTED));
+            hover.append(Component.newline()).append(hoverRow(peer, project.id()));
         }
 
         String command = from("/catalog servers " + project.slug(), here);
@@ -67,6 +59,23 @@ public final class ServersPage {
                 .append(explain("Manage it on each server", command));
 
         return button("Servers", command, BRAND, "").hoverEvent(HoverEvent.showText(hover.build()));
+    }
+
+    /**
+     * A server in a hover with the version it has.
+     */
+    static Component hoverRow(Peer peer, String projectId) {
+
+        TrackedPlugin plugin = find(peer.state(), projectId);
+        UpdateCandidate update = update(peer.state(), projectId);
+
+        return line()
+                .append(Component.text("  " + peer.name() + "  ", TEXT))
+                .append(Component.text(peer.state() == null ? "not compatible"
+                        : plugin == null ? "not installed" : String.valueOf(plugin.versionNumber()), MUTED))
+                .append(update == null ? Component.empty() : Component.text("  ↑ " + update.to(), BRAND))
+                .append(peer.online() ? Component.empty() : Component.text("  offline", MUTED))
+                .build();
     }
 
     /**
@@ -124,7 +133,7 @@ public final class ServersPage {
     private static Component row(ModrinthProject project, Peer peer, ServerState state, String server,
                                  String here) {
 
-        TrackedPlugin plugin = find(state, project);
+        TrackedPlugin plugin = find(state, project.id());
 
         // The tick shows when the plugin is installed there.
         TextComponent.Builder row = line()
@@ -167,7 +176,7 @@ public final class ServersPage {
 
         List<Component> actions = new ArrayList<>();
 
-        if (update(state, project) != null && !plugin.pendingLoad()) {
+        if (update(state, project.id()) != null && !plugin.pendingLoad()) {
             actions.add(button("Update", from(on("/catalog update " + key, server), here), BRAND,
                     "Download it for the next restart"));
         }
@@ -206,23 +215,23 @@ public final class ServersPage {
         return Component.text("✔ ", DONE).hoverEvent(HoverEvent.showText(hover.build()));
     }
 
-    private static TrackedPlugin find(ServerState state, ModrinthProject project) {
-        return state == null ? null : state.plugin(project.id());
+    private static TrackedPlugin find(ServerState state, String projectId) {
+        return state == null ? null : state.plugin(projectId);
     }
 
-    private static UpdateCandidate update(ServerState state, ModrinthProject project) {
-        return state == null ? null : state.updates().get(project.id());
+    private static UpdateCandidate update(ServerState state, String projectId) {
+        return state == null ? null : state.updates().get(projectId);
     }
 
     private static String installedOn(ModrinthProject project, List<Peer> peers) {
-        long installed = peers.stream().filter(peer -> find(peer.state(), project) != null).count();
+        long installed = peers.stream().filter(peer -> find(peer.state(), project.id()) != null).count();
         return "on " + installed + " of " + peers.size() + " servers";
     }
 
     /**
      * This server first. The others keep their order.
      */
-    private static List<Peer> ordered(List<Peer> peers, String self) {
+    public static List<Peer> ordered(List<Peer> peers, String self) {
         return peers.stream().sorted(Comparator.comparing(peer -> !peer.name().equals(self))).toList();
     }
 

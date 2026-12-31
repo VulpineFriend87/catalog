@@ -1,5 +1,6 @@
 package top.vulpine.catalog.command.navigation;
 
+import top.vulpine.catalog.command.argument.ChosenServers;
 import top.vulpine.catalog.command.argument.ListFilter;
 
 import java.util.EnumSet;
@@ -55,7 +56,7 @@ public sealed interface Screen {
             return null;
         }
 
-        if (token.equals(ListScreen.NAME) || token.startsWith(ListScreen.NAME + ":")) {
+        if (token.split("[@:]", 2)[0].equals(ListScreen.NAME)) {
             return ListScreen.parse(token);
         }
 
@@ -84,19 +85,30 @@ public sealed interface Screen {
 
     /**
      * The plugin list with its filters.
+     *
+     * @param server the server or servers it is about, or null for the one the next screen shows
      */
-    record ListScreen(Set<ListFilter> filters) implements Screen {
+    record ListScreen(Set<ListFilter> filters, String server) implements Screen {
 
         private static final String NAME = "list";
+
+        /** Stands between two servers. A token holds no spaces. */
+        private static final String BETWEEN = "+";
+
+        public ListScreen(Set<ListFilter> filters) {
+            this(filters, null);
+        }
 
         @Override
         public String token() {
 
+            String name = NAME + (server == null ? "" : "@" + server.replace(ChosenServers.BETWEEN, BETWEEN));
+
             if (filters.isEmpty()) {
-                return NAME;
+                return name;
             }
 
-            StringJoiner joined = new StringJoiner(",", NAME + ":", "");
+            StringJoiner joined = new StringJoiner(",", name + ":", "");
 
             for (ListFilter filter : filters) {
                 joined.add(filter.label());
@@ -107,7 +119,7 @@ public sealed interface Screen {
 
         @Override
         public String reopen() {
-            return "/catalog list" + ListFilter.switches(filters);
+            return "/catalog " + (server == null ? "" : "on " + server + " ") + "list" + ListFilter.switches(filters);
         }
 
         @Override
@@ -119,8 +131,12 @@ public sealed interface Screen {
 
             Set<ListFilter> filters = EnumSet.noneOf(ListFilter.class);
 
-            if (token.length() > NAME.length()) {
-                for (String label : token.substring(NAME.length() + 1).split(",")) {
+            int colon = token.indexOf(':');
+            String name = colon < 0 ? token : token.substring(0, colon);
+            int at = name.indexOf('@');
+
+            if (colon >= 0) {
+                for (String label : token.substring(colon + 1).split(",")) {
                     for (ListFilter filter : ListFilter.values()) {
                         if (filter.label().equals(label)) {
                             filters.add(filter);
@@ -129,7 +145,8 @@ public sealed interface Screen {
                 }
             }
 
-            return new ListScreen(filters);
+            return new ListScreen(filters, at < 0 ? null
+                    : name.substring(at + 1).replace(BETWEEN, ChosenServers.BETWEEN));
         }
 
     }

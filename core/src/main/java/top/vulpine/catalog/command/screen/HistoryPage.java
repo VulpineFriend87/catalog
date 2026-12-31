@@ -33,6 +33,14 @@ public final class HistoryPage {
     }
 
     /**
+     * An entry and the server it happened on.
+     *
+     * @param server the name its row shows, or null when the whole log is about one server
+     */
+    public record Logged(HistoryEntry entry, String server) {
+    }
+
+    /**
      * What Catalog did grouped by day.
      *
      * @param entries what to show sorted newest first
@@ -42,10 +50,10 @@ public final class HistoryPage {
      * @param server  the server the log belongs to, or null for this one
      * @param networked whether this server is on a network
      */
-    public static List<Component> history(List<HistoryEntry> entries, int page, String filter,
+    public static List<Component> history(List<Logged> entries, int page, String filter,
                                           String command, String server, boolean networked) {
 
-        List<List<HistoryEntry>> pages = paged(entries);
+        List<List<Logged>> pages = paged(entries);
         Pager pager = Pager.at(page, pages.size());
 
         List<Component> out = new ArrayList<>();
@@ -67,9 +75,9 @@ public final class HistoryPage {
 
         LocalDate day = null;
 
-        for (HistoryEntry entry : pages.get(pager.shown() - 1)) {
+        for (Logged logged : pages.get(pager.shown() - 1)) {
 
-            LocalDate on = LocalDate.ofInstant(entry.at(), ZoneId.systemDefault());
+            LocalDate on = dayOf(logged);
 
             if (!on.equals(day)) {
                 day = on;
@@ -77,7 +85,7 @@ public final class HistoryPage {
                 out.add(Component.text(INDENT + dayName(on), BRAND));
             }
 
-            out.add(historyRow(entry, server));
+            out.add(historyRow(logged, server));
         }
 
         out.add(Component.empty());
@@ -97,16 +105,16 @@ public final class HistoryPage {
     /**
      * Splits the entries into pages of at most {@link #BODY} lines. A day heading takes two.
      */
-    private static List<List<HistoryEntry>> paged(List<HistoryEntry> entries) {
+    private static List<List<Logged>> paged(List<Logged> entries) {
 
-        List<List<HistoryEntry>> pages = new ArrayList<>();
-        List<HistoryEntry> current = new ArrayList<>();
+        List<List<Logged>> pages = new ArrayList<>();
+        List<Logged> current = new ArrayList<>();
         LocalDate day = null;
         int lines = 0;
 
-        for (HistoryEntry entry : entries) {
+        for (Logged entry : entries) {
 
-            LocalDate on = LocalDate.ofInstant(entry.at(), ZoneId.systemDefault());
+            LocalDate on = dayOf(entry);
             int needed = on.equals(day) ? 1 : 3;
 
             if (!current.isEmpty() && lines + needed > BODY) {
@@ -125,6 +133,10 @@ public final class HistoryPage {
         return pages;
     }
 
+    private static LocalDate dayOf(Logged logged) {
+        return LocalDate.ofInstant(logged.entry().at(), ZoneId.systemDefault());
+    }
+
     private static String dayName(LocalDate on) {
 
         LocalDate today = LocalDate.now(ZoneId.systemDefault());
@@ -140,8 +152,9 @@ public final class HistoryPage {
         return on.format(DateTimeFormatter.ofPattern("d MMMM", Locale.ENGLISH));
     }
 
-    private static Component historyRow(HistoryEntry entry, String server) {
+    private static Component historyRow(Logged logged, String server) {
 
+        HistoryEntry entry = logged.entry();
         TextComponent.Builder row = line().append(Component.text(INDENT + INDENT));
 
         if (entry.name() != null) {
@@ -149,6 +162,10 @@ public final class HistoryPage {
         }
 
         row.append(Component.text(said(entry), colourOf(entry.event())));
+
+        if (logged.server() != null) {
+            row.append(Component.text("  " + logged.server(), MUTED));
+        }
 
         Component detail = historyDetail(entry, server);
 

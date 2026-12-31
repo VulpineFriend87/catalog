@@ -66,7 +66,7 @@ public final class Catalog {
     private static final Duration FRESH = Duration.ofSeconds(10);
 
     /** Stands for every server in {@code /catalog on}. */
-    private static final String EVERY_SERVER = "all";
+    public static final String EVERY_SERVER = "all";
 
     /** The shortest secret the network accepts. */
     private static final int SECRET_LENGTH = 16;

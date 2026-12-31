@@ -27,7 +27,7 @@ import java.util.function.Function;
  * Hands commands their {@link Viewer} or {@link Caller}.
  *
  * <p>Lamp reads a {@link Caller} from the input where the path has {@code <server>}. In any other
- * path it is the sender.</p>
+ * path it is the sender. The path says whether it is about several servers.</p>
  *
  * <p>Also checks the {@link RequiresPermission} of each command.</p>
  */
@@ -73,14 +73,22 @@ public final class Callers<A extends CommandActor>
     @Override
     public @NotNull Object getSender(@NotNull Class<?> type, @NotNull A actor,
                                      @NotNull ExecutableCommand<A> command) {
-        Viewer viewer = viewers.apply(actor);
-        return type == Caller.class ? new Caller(viewer, null) : viewer;
+        return type != Caller.class ? viewers.apply(actor)
+                : caller(actor, command, PathPermission.onEveryServer(command) ? ChosenServers.current() : null);
     }
 
     @Override
     public Caller parse(@NotNull MutableStringStream input, @NotNull ExecutionContext<A> context) {
-        return new Caller(viewers.apply(context.actor()),
-                context.lamp().dependency(Catalog.class).elsewhere(input.readString()));
+
+        String name = input.readString();
+
+        return caller(context.actor(), context.command(), name.equals(Catalog.EVERY_SERVER)
+                ? ChosenServers.current() : context.lamp().dependency(Catalog.class).elsewhere(name));
+    }
+
+    private Caller caller(A actor, ExecutableCommand<A> command, String server) {
+        return new Caller(viewers.apply(actor), server,
+                other -> PathPermission.allowsOn(command, actor, other));
     }
 
     /**
@@ -94,16 +102,26 @@ public final class Callers<A extends CommandActor>
 
         Caller caller = context.getResolvedArgumentOrNull(Caller.class);
 
-        // Without <server> the path's own permission was enough.
+        Catalog catalog = context.lamp().dependency(Catalog.class);
+
         if (caller == null) {
+
+            // Without a server the path's own permission was enough.
+            if (PathPermission.onEveryServer(context.command())) {
+                testChosen(context, catalog);
+            }
+
             return;
         }
 
-        Catalog catalog = context.lamp().dependency(Catalog.class);
         String server = caller.server();
 
         if (catalog.getServerName() == null) {
             throw new Refused(caller.viewer(), Outcomes.networkOff());
+        }
+
+        if (caller.several()) {
+            throw new Refused(caller.viewer(), Outcomes.notOnSeveral(server));
         }
 
         if (!PathPermission.allowsOn(context.command(), context.actor(), server)) {
@@ -113,6 +131,17 @@ public final class Callers<A extends CommandActor>
 
         if (server != null && !catalog.knownServers().contains(server)) {
             throw new Refused(caller.viewer(), Outcomes.unknownServer(server));
+        }
+    }
+
+    /**
+     * Refuses the first chosen server the actor may not run the command on.
+     */
+    private void testChosen(ExecutionContext<A> context, Catalog catalog) {
+        for (String name : ChosenServers.names(ChosenServers.current())) {
+            if (!PathPermission.allowsOn(context.command(), context.actor(), catalog.elsewhere(name))) {
+                throw new Refused(viewers.apply(context.actor()), Outcomes.notAllowedOn(name));
+            }
         }
     }
 

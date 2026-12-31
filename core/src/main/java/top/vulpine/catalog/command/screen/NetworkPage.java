@@ -3,6 +3,7 @@ package top.vulpine.catalog.command.screen;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.event.HoverEvent;
+import top.vulpine.catalog.Catalog;
 import top.vulpine.catalog.command.permission.Permitted;
 import top.vulpine.catalog.network.model.Inventory;
 import top.vulpine.catalog.network.model.Peer;
@@ -56,7 +57,9 @@ public final class NetworkPage {
         }
 
         out.add(Component.empty());
-        out.add(buttons(List.of(button("Plugins", "/catalog list", MUTED, "Back to the plugin list"))));
+        out.add(buttons(List.of(button("Plugins", "/catalog list", MUTED, "Back to the plugin list"),
+                button("All plugins", on("/catalog list", Catalog.EVERY_SERVER), MUTED,
+                        "The plugins on every server"))));
 
         return out;
     }

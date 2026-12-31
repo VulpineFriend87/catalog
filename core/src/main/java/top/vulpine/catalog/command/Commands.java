@@ -8,6 +8,7 @@ import top.vulpine.catalog.command.navigation.ClickContext;
 import top.vulpine.catalog.command.permission.CommandPermissions;
 import top.vulpine.catalog.command.service.Chat;
 import top.vulpine.catalog.command.service.Confirmations;
+import top.vulpine.catalog.command.service.Everywhere;
 import top.vulpine.catalog.command.service.Scopes;
 import top.vulpine.catalog.modrinth.ModrinthClient;
 import top.vulpine.catalog.tracking.Dependents;
@@ -27,7 +28,8 @@ public final class Commands {
     public static final List<Class<?>> TYPES = List.of(
             CatalogCommand.class, ListCommand.class, InfoCommand.class, VersionsCommand.class,
             InstallCommand.class, UpdateCommand.class, RemoveCommand.class, TrashCommand.class,
-            SettingsCommand.class, HistoryCommand.class, SearchCommand.class, NetworkCommand.class);
+            SettingsCommand.class, HistoryCommand.class, SearchCommand.class, NetworkCommand.class,
+            SeveralCommand.class);
 
     /** The permission each subcommand needs. */
     public static final CommandPermissions PERMISSIONS = CommandPermissions.of(ROOTS, TYPES);
@@ -48,20 +50,22 @@ public final class Commands {
         ModrinthClient modrinth = catalog.getModrinth();
         Dependents dependents = new Dependents(hashes -> modrinth.identify(hashes).join());
         Scopes scopes = new Scopes(catalog, chat, confirmations);
+        Everywhere everywhere = new Everywhere(catalog, chat, confirmations, scopes);
 
         this.commands = List.of(
                 new CatalogCommand(catalog),
-                new ListCommand(context, scopes),
+                new ListCommand(context, scopes, everywhere),
                 new InfoCommand(scopes),
                 new VersionsCommand(catalog, context, confirmations, scopes),
                 new InstallCommand(context, scopes),
-                new UpdateCommand(context, scopes),
+                new UpdateCommand(context, scopes, everywhere),
                 new RemoveCommand(dependents, context, confirmations, scopes),
                 new TrashCommand(context, confirmations, scopes),
-                new SettingsCommand(context, scopes),
-                new HistoryCommand(context, scopes),
+                new SettingsCommand(context, scopes, everywhere),
+                new HistoryCommand(context, scopes, everywhere),
                 new SearchCommand(scopes),
-                new NetworkCommand(context, chat, scopes.here().screens()));
+                new NetworkCommand(context, chat, scopes.here().screens()),
+                new SeveralCommand(catalog, context));
     }
 
     /**

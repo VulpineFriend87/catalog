@@ -1,5 +1,6 @@
 package top.vulpine.catalog.command;
 
+import net.kyori.adventure.text.Component;
 import revxrsal.commands.annotation.Description;
 import revxrsal.commands.annotation.Named;
 import revxrsal.commands.annotation.Single;
@@ -13,12 +14,15 @@ import top.vulpine.catalog.command.navigation.ClickContext;
 import top.vulpine.catalog.command.navigation.Press;
 import top.vulpine.catalog.command.permission.RequiresPermission;
 import top.vulpine.catalog.command.screen.Outcomes;
+import top.vulpine.catalog.command.service.Everywhere;
+import top.vulpine.catalog.command.service.Scope;
 import top.vulpine.catalog.command.service.Scopes;
 import top.vulpine.catalog.modrinth.model.ReleaseChannel;
 import top.vulpine.catalog.platform.Viewer;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
 
 import java.util.Locale;
+import java.util.function.BiFunction;
 
 import static top.vulpine.catalog.command.service.Chat.send;
 
@@ -31,9 +35,12 @@ public final class SettingsCommand implements OrphanCommand {
 
     private final Scopes scopes;
 
-    public SettingsCommand(ClickContext context, Scopes scopes) {
+    private final Everywhere everywhere;
+
+    public SettingsCommand(ClickContext context, Scopes scopes, Everywhere everywhere) {
         this.context = context;
         this.scopes = scopes;
+        this.everywhere = everywhere;
     }
 
     @Subcommand({"settings", "on <server> settings"})
@@ -58,43 +65,36 @@ public final class SettingsCommand implements OrphanCommand {
         });
     }
 
-    @Subcommand({"auto", "on <server> auto"})
+    @Subcommand({"auto", "on <server> auto", "on all auto"})
     @Description("Whether a plugin updates itself automatically")
     @RequiresPermission(value = "command.settings", acts = true)
     public void auto(Caller caller,
                      @Named("plugin") @Single @SuggestWith(Suggestions.Tracked.class) String query,
                      @Named("state") Toggle state) {
 
-        Viewer viewer = caller.viewer();
-        String data = context.take(viewer);
-
-        scopes.act(caller, query, (scope, tracked) -> {
-            scope.server().setAutoUpdate(tracked, state.on(), viewer.name());
-            scope.redraw().then(viewer, data, Outcomes.autoSet(tracked.displayName(), state.on()));
+        set(caller, query, (scope, tracked) -> {
+            scope.server().setAutoUpdate(tracked, state.on(), caller.viewer().name());
+            return Outcomes.autoSet(tracked.displayName(), state.on());
         });
     }
 
-    @Subcommand({"soak", "on <server> soak"})
+    @Subcommand({"soak", "on <server> soak", "on all soak"})
     @Description("How long a build must be public before this plugin automatically installs it")
     @RequiresPermission(value = "command.settings", acts = true)
     public void soak(Caller caller,
                      @Named("plugin") @Single @SuggestWith(Suggestions.Tracked.class) String query,
                      @Named("window") String window) {
 
-        Viewer viewer = caller.viewer();
-        String data = context.take(viewer);
         Integer minutes = parseSoak(window);
 
-        scopes.act(caller, query, (scope, tracked) -> {
+        if (minutes == null) {
+            send(caller.viewer(), Outcomes.badSoak());
+            return;
+        }
 
-            if (minutes == null) {
-                send(viewer, Outcomes.badSoak());
-                return;
-            }
-
-            scope.server().setSoak(tracked, minutes, viewer.name());
-            scope.redraw().then(viewer, data, Outcomes.soakSet(tracked.displayName(), minutes,
-                    scope.server().defaultSoakMinutes()));
+        set(caller, query, (scope, tracked) -> {
+            scope.server().setSoak(tracked, minutes, caller.viewer().name());
+            return Outcomes.soakSet(tracked.displayName(), minutes, scope.server().defaultSoakMinutes());
         });
     }
 
@@ -126,23 +126,20 @@ public final class SettingsCommand implements OrphanCommand {
         }
     }
 
-    @Subcommand({"channel", "on <server> channel"})
+    @Subcommand({"channel", "on <server> channel", "on all channel"})
     @Description("Which builds a plugin should follow")
     @RequiresPermission(value = "command.channel", acts = true)
     public void channel(Caller caller,
                         @Named("plugin") @Single @SuggestWith(Suggestions.Tracked.class) String query,
                         @Named("channel") ReleaseChannel channel) {
 
-        Viewer viewer = caller.viewer();
-        String data = context.take(viewer);
-
-        scopes.act(caller, query, (scope, tracked) -> {
-            scope.server().setChannel(tracked, channel, viewer.name());
-            scope.redraw().then(viewer, data, Outcomes.channelSet(tracked.displayName(), channel));
+        set(caller, query, (scope, tracked) -> {
+            scope.server().setChannel(tracked, channel, caller.viewer().name());
+            return Outcomes.channelSet(tracked.displayName(), channel);
         });
     }
 
-    @Subcommand({"hold", "on <server> hold"})
+    @Subcommand({"hold", "on <server> hold", "on all hold"})
     @Description("Freeze a plugin at its installed version")
     @RequiresPermission(value = "command.hold", acts = true)
     public void hold(Caller caller,
@@ -150,7 +147,7 @@ public final class SettingsCommand implements OrphanCommand {
         setHeld(caller, query, true);
     }
 
-    @Subcommand({"unhold", "on <server> unhold"})
+    @Subcommand({"unhold", "on <server> unhold", "on all unhold"})
     @Description("Let a plugin be updated again")
     @RequiresPermission(value = "command.hold", acts = true)
     public void unhold(Caller caller,
@@ -159,14 +156,29 @@ public final class SettingsCommand implements OrphanCommand {
     }
 
     private void setHeld(Caller caller, String query, boolean held) {
+        set(caller, query, (scope, tracked) -> {
+            scope.server().setHeld(tracked, held, caller.viewer().name());
+            return Outcomes.held(tracked.displayName(), held);
+        });
+    }
+
+    /**
+     * Changes a plugin's setting on the servers the command is about.
+     *
+     * @param change changes it on one server and says what happened
+     */
+    private void set(Caller caller, String query, BiFunction<Scope, TrackedPlugin, Component> change) {
 
         Viewer viewer = caller.viewer();
         String data = context.take(viewer);
 
-        scopes.act(caller, query, (scope, tracked) -> {
-            scope.server().setHeld(tracked, held, viewer.name());
-            scope.redraw().then(viewer, data, Outcomes.held(tracked.displayName(), held));
-        });
+        if (caller.several()) {
+            everywhere.change(caller, query, data, change);
+            return;
+        }
+
+        scopes.act(caller, query, (scope, tracked) ->
+                scope.redraw().then(viewer, data, change.apply(scope, tracked)));
     }
 
 }

@@ -2,6 +2,7 @@ package top.vulpine.catalog.command.screen;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
+import top.vulpine.catalog.Catalog;
 import top.vulpine.catalog.command.permission.Permitted;
 import top.vulpine.catalog.modrinth.model.ReleaseChannel;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
@@ -51,6 +52,13 @@ public final class Outcomes {
                 .append(Component.text(count, DONE))
                 .append(Component.text(count == 1 ? " update downloaded, applies on restart"
                         : " updates downloaded, apply on restart", MUTED))
+                .build();
+    }
+
+    public static Component downloaded(int count) {
+        return line()
+                .append(Component.text(count, DONE))
+                .append(Component.text(count == 1 ? " update downloaded" : " updates downloaded", MUTED))
                 .build();
     }
 
@@ -236,6 +244,24 @@ public final class Outcomes {
                 .build();
     }
 
+    /**
+     * @param servers what the command named after {@code on}
+     */
+    public static Component notOnSeveral(String servers) {
+        return Component.text("Not available on " + (servers.equals(Catalog.EVERY_SERVER) ? "all" : "several")
+                + " servers", DANGER);
+    }
+
+    /**
+     * What happened on one of several servers.
+     */
+    public static Component onServer(String server, Component outcome) {
+        return line()
+                .append(Component.text(server + "  ", TEXT))
+                .append(outcome)
+                .build();
+    }
+
     public static Component offlineServer(String name) {
         return line()
                 .append(Component.text(name, TEXT))
@@ -262,7 +288,7 @@ public final class Outcomes {
     }
 
     /**
-     * @param who Modrinth or the server that was asked
+     * @param who Modrinth or what was asked
      */
     public static Component stillWaiting(String who) {
         return Component.text("Still waiting for " + who, MUTED);

@@ -241,7 +241,7 @@ class OnServerTest {
 
         console.nodes = List.of("on.survival", "on.proxy.trash");
 
-        assertEquals(List.of("proxy", "survival"), complete("catalog on "));
+        assertEquals(List.of("all", "proxy", "survival"), complete("catalog on "));
         assertEquals("\nNo permission on proxy", run("catalog on proxy list"));
         assertTrue(permitted("catalog on proxy trash"));
         assertEquals("\nNo permission on proxy", run("catalog on proxy info luckperms"));
@@ -251,14 +251,24 @@ class OnServerTest {
         assertEquals(List.of(), suggested("catalog on proxy info "));
         assertEquals(List.of("LuckPerms"), complete("catalog on survival info Lu"));
 
+        // Brigadier replaces everything after the first "and".
+        assertEquals(List.of("proxy"), suggested("catalog on survival and "));
+        console.nodes = List.of("on");
+        assertEquals(List.of("proxy list"), suggested("catalog on survival and proxy li"));
+
         console.nodes = List.of("on.survival");
-        assertEquals(List.of("survival"), complete("catalog on "));
-        assertEquals(List.of("survival"), suggested("catalog on "));
+        assertEquals(List.of("all", "survival"), complete("catalog on "));
+        assertEquals(List.of("all", "survival"), suggested("catalog on "));
         assertEquals(List.of("on"), complete("catalog o"));
 
         console.nodes = List.of("command.info");
         assertEquals(List.of(), complete("catalog o"));
         assertEquals(List.of(), suggested("catalog on "));
+
+        // One command after all is enough to reach it.
+        console.nodes = List.of("on.survival.history");
+        assertTrue(permitted("catalog on all history"));
+        assertFalse(permitted("catalog on all list"));
     }
 
     @Test
@@ -322,10 +332,13 @@ class OnServerTest {
     @DisplayName("Brigadier only knows the commands another server takes")
     void brigadier() throws CommandSyntaxException {
 
-        assertEquals(List.of("auto", "cancel", "channel", "history", "hold", "info", "install", "list", "search",
+        assertEquals(List.of("and", "auto", "cancel", "channel", "history", "hold", "info", "install", "list", "search",
                 "settings", "soak", "track", "trash", "unhold", "uninstall", "untrack", "update", "versions"),
                 suggested("catalog on survival "));
-        assertEquals(List.of("survival"), suggested("catalog on "));
+        assertEquals(List.of("all", "survival"), suggested("catalog on "));
+        assertEquals(List.of("auto", "channel", "history", "hold", "list", "soak", "unhold", "update"),
+                suggested("catalog on all "));
+        assertEquals(List.of("LuckPerms"), suggested("catalog on all update Lu"));
         assertEquals(List.of("LuckPerms"), suggested("catalog on survival versions Lu"));
         assertEquals(List.of("luckperms"), suggested("catalog on survival history --plugin lu"));
         assertEquals(List.of(), suggested("catalog on nowhere info "));
@@ -333,6 +346,7 @@ class OnServerTest {
         rejected("catalog on survival versions");
         rejected("catalog on survival nonsense");
         rejected("catalog on survival reload");
+        rejected("catalog on all trash");
         rejected("catalog on survival servers luckperms");
         rejected("catalog on");
 
