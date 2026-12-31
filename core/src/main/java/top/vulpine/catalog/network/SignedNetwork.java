@@ -11,11 +11,11 @@ import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 /**
@@ -32,19 +32,34 @@ public final class SignedNetwork implements Network {
     /** Goes before the server's name in the signature of a message. No server name holds a colon. */
     private static final String MAILBOX = "mailbox:";
 
+    /** What a network's id is the signature of. */
+    private static final String ID = "id:";
+
+    private static final int ID_BYTES = 8;
+
     private final Network network;
 
     private final SecretKeySpec key;
-
-    /** The servers already reported for signing with another secret. */
-    private final Set<String> warned = ConcurrentHashMap.newKeySet();
 
     /**
      * @param secret the secret every server on the network shares
      */
     public SignedNetwork(Network network, String secret) {
         this.network = network;
-        this.key = new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), ALGORITHM);
+        this.key = key(secret);
+    }
+
+    /**
+     * The network a secret belongs to.
+     *
+     * @return an id that does not give the secret away
+     */
+    public static String id(String secret) {
+        return HexFormat.of().formatHex(sign(key(secret), ID, ""), 0, ID_BYTES);
+    }
+
+    private static SecretKeySpec key(String secret) {
+        return new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), ALGORITHM);
     }
 
     @Override
@@ -80,11 +95,9 @@ public final class SignedNetwork implements Network {
 
                 if (inventory != null) {
                     out.put(entry.getKey(), inventory);
-                    warned.remove(entry.getKey());
-                } else if (warned.add(entry.getKey())) {
-                    Logger.warn(CatalogAction.NETWORK, "Ignoring " + entry.getKey()
-                            + ": it signs with a different network.secret. Copy the secret from one"
-                            + " server to all the others.");
+                } else {
+                    Logger.debug(CatalogAction.NETWORK, "Ignored " + entry.getKey()
+                            + ": its inventory has a wrong signature.");
                 }
             }
 
@@ -154,7 +167,7 @@ public final class SignedNetwork implements Network {
     }
 
     private String seal(String place, String content) {
-        return sign(place, content) + "\n" + content;
+        return signature(place, content) + "\n" + content;
     }
 
     /**
@@ -172,21 +185,24 @@ public final class SignedNetwork implements Network {
         }
 
         String content = stored.substring(split + 1);
-        byte[] expected = sign(place, content).getBytes(StandardCharsets.UTF_8);
+        byte[] expected = signature(place, content).getBytes(StandardCharsets.UTF_8);
         byte[] given = stored.substring(0, split).getBytes(StandardCharsets.UTF_8);
 
         return MessageDigest.isEqual(expected, given) ? content : null;
     }
 
-    private String sign(String place, String content) {
+    private String signature(String place, String content) {
+        return Base64.getEncoder().encodeToString(sign(key, place, content));
+    }
+
+    private static byte[] sign(SecretKeySpec key, String place, String content) {
 
         try {
             Mac mac = Mac.getInstance(ALGORITHM);
             mac.init(key);
             mac.update(place.getBytes(StandardCharsets.UTF_8));
             mac.update((byte) '\n');
-            byte[] signature = mac.doFinal(content.getBytes(StandardCharsets.UTF_8));
-            return Base64.getEncoder().encodeToString(signature);
+            return mac.doFinal(content.getBytes(StandardCharsets.UTF_8));
         } catch (GeneralSecurityException e) {
             // Every JVM ships HmacSHA256.
             throw new IllegalStateException(e);

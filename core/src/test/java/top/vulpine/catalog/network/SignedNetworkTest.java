@@ -12,6 +12,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -74,6 +75,17 @@ class SignedNetworkTest {
         store.inventories.put("survival", "{}");
 
         assertTrue(read().isEmpty());
+    }
+
+    @Test
+    @DisplayName("a network is known by its secret without giving it away")
+    void id() {
+
+        String id = SignedNetwork.id(SECRET);
+
+        assertEquals(id, SignedNetwork.id(SECRET));
+        assertNotEquals(id, SignedNetwork.id("a-different-secret-entirely"));
+        assertTrue(id.matches("[0-9a-f]{16}"));
     }
 
     @Test

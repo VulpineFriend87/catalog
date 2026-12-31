@@ -106,8 +106,8 @@ public class Config extends OkaeriConfig {
         @CustomKey("server_name")
         public String serverName = "";
 
-        @Comment("Generated on the first start. Copy it from one server to all the others:")
-        @Comment("inventories signed with another secret are ignored.")
+        @Comment("Generated on the first start. Servers with the same secret are on the same network.")
+        @Comment("Copy it from one server to all the others.")
         @CustomKey("secret")
         public String secret = "";
 

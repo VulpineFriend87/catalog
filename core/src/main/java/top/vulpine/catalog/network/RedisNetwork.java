@@ -34,15 +34,13 @@ import java.util.function.Supplier;
 /**
  * The {@link Network} on a Redis server.
  *
- * <p>{@code catalog:servers} is the set of every name that published. {@code catalog:server:<name>}
- * holds an inventory for {@link #keep} after its server's last renewal. {@code catalog:alive:<name>}
- * expires unless its server renews it. {@code catalog:mailbox:<name>} is a stream of the messages
- * for a server. {@code catalog:left:<player>} and {@code catalog:told:<player>:<fact>} expire on their
- * own.</p>
+ * <p>Every key starts with {@code catalog:<id>:}. Networks with different ids share a Redis server
+ * without seeing each other. {@code servers} is the set of every name that published.
+ * {@code server:<name>} holds an inventory for {@link #keep} after its server's last renewal.
+ * {@code alive:<name>} expires unless its server renews it. {@code mailbox:<name>} is a stream of the
+ * messages for a server. {@code left:<player>} and {@code told:<player>:<fact>} expire on their own.</p>
  */
 public final class RedisNetwork implements Network {
-
-    private static final String SERVERS = "catalog:servers";
 
     /** The field of a stream entry that holds the message. */
     private static final String MESSAGE = "message";
@@ -61,6 +59,9 @@ public final class RedisNetwork implements Network {
 
     private final RedisClient redis;
 
+    /** What every key starts with. */
+    private final String prefix;
+
     /** Opens the connection a mailbox is read on. */
     private final Supplier<Jedis> connection;
 
@@ -78,8 +79,9 @@ public final class RedisNetwork implements Network {
         return thread;
     });
 
-    private RedisNetwork(RedisClient redis, Supplier<Jedis> connection, Duration keep) {
+    private RedisNetwork(RedisClient redis, String id, Supplier<Jedis> connection, Duration keep) {
         this.redis = redis;
+        this.prefix = "catalog:" + id + ":";
         this.connection = connection;
         this.keep = keep;
     }
@@ -89,9 +91,10 @@ public final class RedisNetwork implements Network {
      *
      * <p>Blocks, so it must be called off the main thread.</p>
      *
+     * @param id   the network to join
      * @param keep how long an offline server stays listed
      */
-    public static RedisNetwork connect(Address address, Duration keep) {
+    public static RedisNetwork connect(Address address, String id, Duration keep) {
 
         DefaultJedisClientConfig.Builder config = DefaultJedisClientConfig.builder()
                 .database(address.database())
@@ -122,7 +125,7 @@ public final class RedisNetwork implements Network {
             throw e;
         }
 
-        return new RedisNetwork(redis, () -> new Jedis(host, login), keep);
+        return new RedisNetwork(redis, id, () -> new Jedis(host, login), keep);
     }
 
     @Override
@@ -160,7 +163,7 @@ public final class RedisNetwork implements Network {
 
         return run(() -> {
             redis.set(inventory(server), inventory, SetParams.setParams().ex(kept(Presence.TTL)));
-            redis.sadd(SERVERS, server);
+            redis.sadd(servers(), server);
             return null;
         });
     }
@@ -170,7 +173,7 @@ public final class RedisNetwork implements Network {
 
         return run(() -> {
 
-            List<String> names = new ArrayList<>(redis.smembers(SERVERS));
+            List<String> names = new ArrayList<>(redis.smembers(servers()));
             Map<String, String> out = new LinkedHashMap<>();
 
             if (names.isEmpty()) {
@@ -178,7 +181,7 @@ public final class RedisNetwork implements Network {
             }
 
             List<String> values = redis.mget(names.stream()
-                    .map(RedisNetwork::inventory)
+                    .map(this::inventory)
                     .toArray(String[]::new));
 
             for (int i = 0; i < names.size(); i++) {
@@ -189,7 +192,7 @@ public final class RedisNetwork implements Network {
                 }
 
                 // Offline longer than it is kept.
-                redis.srem(SERVERS, names.get(i));
+                redis.srem(servers(), names.get(i));
             }
 
             return out;
@@ -201,7 +204,7 @@ public final class RedisNetwork implements Network {
 
         return run(() -> {
 
-            List<String> names = new ArrayList<>(redis.smembers(SERVERS));
+            List<String> names = new ArrayList<>(redis.smembers(servers()));
             Set<String> out = new HashSet<>();
 
             if (names.isEmpty()) {
@@ -209,7 +212,7 @@ public final class RedisNetwork implements Network {
             }
 
             List<String> values = redis.mget(names.stream()
-                    .map(RedisNetwork::alive)
+                    .map(this::alive)
                     .toArray(String[]::new));
 
             for (int i = 0; i < names.size(); i++) {
@@ -333,7 +336,7 @@ public final class RedisNetwork implements Network {
             Set<String> out = new HashSet<>();
 
             for (String fact : facts) {
-                if ("OK".equals(redis.set("catalog:told:" + player + ":" + fact, "1",
+                if ("OK".equals(redis.set(told(player, fact), "1",
                         SetParams.setParams().nx().ex(ttl.toSeconds())))) {
                     out.add(fact);
                 }
@@ -401,20 +404,28 @@ public final class RedisNetwork implements Network {
                           boolean tls) {
     }
 
-    private static String alive(String server) {
-        return "catalog:alive:" + server;
+    private String servers() {
+        return prefix + "servers";
     }
 
-    private static String inventory(String server) {
-        return "catalog:server:" + server;
+    private String alive(String server) {
+        return prefix + "alive:" + server;
     }
 
-    private static String left(String player) {
-        return "catalog:left:" + player;
+    private String inventory(String server) {
+        return prefix + "server:" + server;
     }
 
-    private static String mailbox(String server) {
-        return "catalog:mailbox:" + server;
+    private String left(String player) {
+        return prefix + "left:" + player;
+    }
+
+    private String told(String player, String fact) {
+        return prefix + "told:" + player + ":" + fact;
+    }
+
+    private String mailbox(String server) {
+        return prefix + "mailbox:" + server;
     }
 
 }

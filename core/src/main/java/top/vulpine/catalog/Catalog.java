@@ -249,7 +249,8 @@ public final class Catalog {
 
         try {
             connected = new SignedNetwork(RedisNetwork.connect(settings.redis.address(),
-                    Duration.ofDays(Math.max(settings.offlineDays, 0))), settings.secret);
+                    SignedNetwork.id(settings.secret), Duration.ofDays(Math.max(settings.offlineDays, 0))),
+                    settings.secret);
         } catch (RuntimeException e) {
             Logger.error(CatalogAction.NETWORK, "Could not connect to Redis: " + Errors.rootMessage(e)
                     + ". The network is off.");

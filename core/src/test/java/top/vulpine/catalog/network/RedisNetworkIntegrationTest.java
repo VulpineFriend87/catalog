@@ -10,8 +10,9 @@ import redis.clients.jedis.HostAndPort;
 import redis.clients.jedis.RedisClient;
 
 import java.time.Duration;
-import java.util.Set;
 import java.time.Instant;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -34,6 +35,11 @@ class RedisNetworkIntegrationTest {
     /** A name no real server uses. */
     private static final String SERVER = "catalog-test-" + ProcessHandle.current().pid();
 
+    /** A network no real server is on. */
+    private static final String ID = "test";
+
+    private static final String OTHER = "other-test";
+
     private static RedisNetwork network;
 
     private static String address;
@@ -48,7 +54,7 @@ class RedisNetworkIntegrationTest {
 
         String given = System.getenv("CATALOG_REDIS_PASSWORD");
         password = given == null ? "" : given;
-        network = RedisNetwork.connect(address(), Duration.ofMinutes(1));
+        network = RedisNetwork.connect(address(), ID, Duration.ofMinutes(1));
     }
 
     @AfterAll
@@ -71,9 +77,15 @@ class RedisNetworkIntegrationTest {
                 .hostAndPort(new HostAndPort(address().host(), address().port()))
                 .clientConfig(config.build())
                 .build()) {
-            redis.del("catalog:alive:" + SERVER, "catalog:server:" + SERVER, "catalog:mailbox:" + SERVER,
-                    "catalog:left:" + SERVER, "catalog:told:" + SERVER + ":a", "catalog:told:" + SERVER + ":b");
-            redis.srem("catalog:servers", SERVER);
+            for (String id : List.of(ID, OTHER)) {
+
+                String prefix = "catalog:" + id + ":";
+
+                redis.del(prefix + "alive:" + SERVER, prefix + "server:" + SERVER, prefix + "mailbox:" + SERVER,
+                        prefix + "left:" + SERVER, prefix + "told:" + SERVER + ":a",
+                        prefix + "told:" + SERVER + ":b");
+                redis.srem(prefix + "servers", SERVER);
+            }
         }
     }
 
@@ -131,6 +143,30 @@ class RedisNetworkIntegrationTest {
 
         network.send(SERVER, "three").toCompletableFuture().join();
         assertEquals("three", read.poll(2, TimeUnit.SECONDS));
+    }
+
+    @Test
+    @DisplayName("two networks on one Redis have the same names without seeing each other")
+    void networks() {
+
+        String name = SERVER + "-2";
+        RedisNetwork other = RedisNetwork.connect(address(), OTHER, Duration.ofSeconds(1));
+        RedisNetwork here = RedisNetwork.connect(address(), ID, Duration.ofSeconds(1));
+
+        try {
+
+            assertTrue(here.claim(name, Duration.ofSeconds(5)).toCompletableFuture().join());
+            assertTrue(other.claim(name, Duration.ofSeconds(5)).toCompletableFuture().join());
+
+            other.publish(SERVER, "{}").toCompletableFuture().join();
+
+            assertEquals(Set.of(SERVER), other.inventories().toCompletableFuture().join().keySet());
+            assertFalse(here.online().toCompletableFuture().join().contains(name));
+
+        } finally {
+            here.close();
+            other.close();
+        }
     }
 
     @Test
