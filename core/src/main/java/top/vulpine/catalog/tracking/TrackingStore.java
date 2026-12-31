@@ -18,6 +18,8 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 /**
  * Reads and writes {@code tracked.json}.
@@ -32,8 +34,28 @@ public final class TrackingStore {
     private final Path file;
     private final Map<String, TrackedPlugin> plugins = new LinkedHashMap<>();
 
+    /** Held by the change that is running. */
+    private final ReentrantLock changing = new ReentrantLock();
+
     public TrackingStore(Path file) {
         this.file = file;
+    }
+
+    /**
+     * Runs one change to the installed plugins after the one before has ended.
+     *
+     * @param work the change with its downloads and files
+     * @return what {@code work} returned
+     */
+    public <T> T change(Supplier<T> work) {
+
+        changing.lock();
+
+        try {
+            return work.get();
+        } finally {
+            changing.unlock();
+        }
     }
 
     /**
@@ -41,7 +63,7 @@ public final class TrackingStore {
      *
      * @throws TrackingException if the file exists but cannot be read or parsed
      */
-    public void load() {
+    public synchronized void load() {
 
         plugins.clear();
 
@@ -92,7 +114,7 @@ public final class TrackingStore {
      *
      * @throws TrackingException if the file cannot be written
      */
-    public void save() {
+    public synchronized void save() {
 
         try {
             Json.write(file, all(), ENTRY_LIST);
@@ -106,7 +128,7 @@ public final class TrackingStore {
      *
      * @return the tracked plugins
      */
-    public List<TrackedPlugin> all() {
+    public synchronized List<TrackedPlugin> all() {
         return new ArrayList<>(plugins.values());
     }
 
@@ -116,7 +138,7 @@ public final class TrackingStore {
      * @param projectId the Modrinth project id
      * @return the tracked plugin, or null if that project is not tracked
      */
-    public TrackedPlugin byProjectId(String projectId) {
+    public synchronized TrackedPlugin byProjectId(String projectId) {
         return plugins.get(projectId);
     }
 
@@ -126,7 +148,7 @@ public final class TrackingStore {
      * @param fileName the file name in the plugins folder
      * @return the tracked plugin, or null if no record points at that file
      */
-    public TrackedPlugin byFileName(String fileName) {
+    public synchronized TrackedPlugin byFileName(String fileName) {
 
         for (TrackedPlugin tracked : plugins.values()) {
             if (fileName.equals(tracked.fileName())) {
@@ -143,7 +165,7 @@ public final class TrackingStore {
      * @param sha512 the hash
      * @return the tracked plugin, or null if no record has that hash
      */
-    public TrackedPlugin byHash(String sha512) {
+    public synchronized TrackedPlugin byHash(String sha512) {
 
         for (TrackedPlugin tracked : plugins.values()) {
             if (sha512.equals(tracked.sha512())) {
@@ -159,7 +181,7 @@ public final class TrackingStore {
      *
      * @param tracked the record to store
      */
-    public void put(TrackedPlugin tracked) {
+    public synchronized void put(TrackedPlugin tracked) {
         plugins.put(tracked.projectId(), tracked);
     }
 
@@ -169,21 +191,21 @@ public final class TrackingStore {
      * @param projectId the Modrinth project id
      * @return the record that was removed, or null if it was not tracked
      */
-    public TrackedPlugin remove(String projectId) {
+    public synchronized TrackedPlugin remove(String projectId) {
         return plugins.remove(projectId);
     }
 
     /**
      * @return how many plugins are tracked
      */
-    public int size() {
+    public synchronized int size() {
         return plugins.size();
     }
 
     /**
      * @return the plugins whose update is staged and waiting for a restart
      */
-    public Collection<TrackedPlugin> pendingRestart() {
+    public synchronized Collection<TrackedPlugin> pendingRestart() {
 
         List<TrackedPlugin> pending = new ArrayList<>();
 

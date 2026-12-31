@@ -227,31 +227,47 @@ public final class Updates {
                 continue;
             }
 
-            try {
+            tracking.change(() -> {
+                UpdateCandidate current = current(candidate);
 
-                String replacing = candidate.plugin().pendingRestart()
-                        ? candidate.plugin().stagedVersionNumber() : null;
-
-                installer.stage(candidate, null);
-                failed.remove(candidate.plugin().projectId());
-
-                Logger.info(CatalogAction.UPDATE, "Updated " + candidate.plugin().displayName()
-                        + " " + candidate.from() + " -> " + candidate.to()
-                        + (replacing != null ? ", replacing " + replacing + ". Applies"
-                                : ", applies") + " on the next restart.");
-
-            } catch (Exception e) {
-
-                String reason = Errors.rootMessage(e);
-                failed.put(candidate.plugin().projectId(), reason);
-
-                Logger.warn(CatalogAction.UPDATE, "Could not update "
-                        + candidate.plugin().displayName() + ": " + reason);
-
-                if (failuresReported.add(candidate.version().id())) {
-                    history.add(HistoryEntry.autoUpdateFailed(candidate.plugin(),
-                            candidate.version(), reason));
+                // A player may have changed the plugin since the check.
+                if (current != null && !policy.readyToApply(List.of(current), now).isEmpty()) {
+                    apply(current);
                 }
+                return null;
+            });
+        }
+    }
+
+    /**
+     * Stages one automatic update.
+     */
+    private void apply(UpdateCandidate candidate) {
+
+        try {
+
+            String replacing = candidate.plugin().pendingRestart()
+                    ? candidate.plugin().stagedVersionNumber() : null;
+
+            installer.stage(candidate, null);
+            failed.remove(candidate.plugin().projectId());
+
+            Logger.info(CatalogAction.UPDATE, "Updated " + candidate.plugin().displayName()
+                    + " " + candidate.from() + " -> " + candidate.to()
+                    + (replacing != null ? ", replacing " + replacing + ". Applies"
+                            : ", applies") + " on the next restart.");
+
+        } catch (Exception e) {
+
+            String reason = Errors.rootMessage(e);
+            failed.put(candidate.plugin().projectId(), reason);
+
+            Logger.warn(CatalogAction.UPDATE, "Could not update "
+                    + candidate.plugin().displayName() + ": " + reason);
+
+            if (failuresReported.add(candidate.version().id())) {
+                history.add(HistoryEntry.autoUpdateFailed(candidate.plugin(),
+                        candidate.version(), reason));
             }
         }
     }
@@ -305,22 +321,32 @@ public final class Updates {
 
         for (UpdateCandidate candidate : lastCheck) {
 
-            // Staged, removed or switched since the check.
-            TrackedPlugin current = tracking.byProjectId(candidate.plugin().projectId());
+            UpdateCandidate current = current(candidate);
 
-            if (current == null || current.pendingLoad()
-                    || !UpdateChecker.isNewer(current, candidate.version())) {
-                continue;
+            if (current != null) {
+                out.add(current);
             }
-
-            out.add(UpdateCandidate.builder()
-                    .plugin(current)
-                    .version(candidate.version())
-                    .declaresPlatform(candidate.declaresPlatform())
-                    .build());
         }
 
         return out;
+    }
+
+    /**
+     * @return the update with the plugin as it is now, or null when it was staged, removed or switched
+     */
+    private UpdateCandidate current(UpdateCandidate candidate) {
+
+        TrackedPlugin current = tracking.byProjectId(candidate.plugin().projectId());
+
+        if (current == null || current.pendingLoad() || !UpdateChecker.isNewer(current, candidate.version())) {
+            return null;
+        }
+
+        return UpdateCandidate.builder()
+                .plugin(current)
+                .version(candidate.version())
+                .declaresPlatform(candidate.declaresPlatform())
+                .build();
     }
 
     /**
@@ -347,6 +373,19 @@ public final class Updates {
      */
     private void noticeStagedApplied() throws TrackingException {
 
+        if (stagedAndWaiting().isEmpty()) {
+            return;
+        }
+
+        tracking.change(() -> {
+            settleStaged();
+            return null;
+        });
+    }
+
+    private void settleStaged() throws TrackingException {
+
+        // A build that was being replaced is there again.
         if (stagedAndWaiting().isEmpty()) {
             return;
         }

@@ -76,18 +76,19 @@ public final class Installer {
         // The downloader already writes it under the file name Modrinth publishes it as.
         String published = staged.getFileName().toString();
 
-        // One staged build per plugin.
-        if (plugin.pendingRestart() && !platform.cancelStaged(Removals.stagedName(plugin))) {
-            try {
-                Files.deleteIfExists(staged);
-            } catch (IOException ignored) {
-                // Staging is emptied on startup.
-            }
-            throw new InstallException("Could not remove the build already downloaded for "
-                    + plugin.displayName());
-        }
+        try {
 
-        platform.applyAtRestart(staged, published);
+            // One staged build per plugin.
+            if (plugin.pendingRestart() && !platform.cancelStaged(Removals.stagedName(plugin))) {
+                throw new InstallException("Could not remove the build already downloaded for "
+                        + plugin.displayName());
+            }
+
+            platform.applyAtRestart(staged, published);
+
+        } finally {
+            Downloader.discard(staged);
+        }
 
         plugin.stagedAs(published);
         plugin.stagedVersionId(version.id());
@@ -151,9 +152,20 @@ public final class Installer {
 
         Map<Pending, Path> staged = new LinkedHashMap<>();
 
-        for (Pending one : pending) {
-            staged.put(one, downloader.fetch(one.version(), Runtime.version().feature()));
+        try {
+
+            for (Pending one : pending) {
+                staged.put(one, downloader.fetch(one.version(), Runtime.version().feature()));
+            }
+
+            return install(staged, by);
+
+        } finally {
+            staged.values().forEach(Downloader::discard);
         }
+    }
+
+    private List<TrackedPlugin> install(Map<Pending, Path> staged, String by) throws TrackingException {
 
         TrackingDefaults configured = defaults.get();
         List<TrackedPlugin> installed = new ArrayList<>();
@@ -218,12 +230,6 @@ public final class Installer {
             if (!sameBuild || !removals.claimPendingDelete(target)) {
                 throw new InstallException(target.getFileName()
                         + " already exists in the plugins folder.");
-            }
-
-            try {
-                Files.deleteIfExists(staged);
-            } catch (IOException ignored) {
-                // Staging is emptied on startup.
             }
 
             return;

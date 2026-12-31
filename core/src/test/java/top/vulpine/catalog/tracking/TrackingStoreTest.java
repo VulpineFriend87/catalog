@@ -12,6 +12,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -58,6 +62,53 @@ class TrackingStoreTest {
         store.load();
 
         assertEquals(0, store.size());
+    }
+
+    @Test
+    @DisplayName("threads can read, change and save it together")
+    void threads() {
+
+        TrackingStore store = new TrackingStore(file());
+        List<CompletableFuture<Void>> threads = new ArrayList<>();
+
+        for (int thread = 0; thread < 8; thread++) {
+            String prefix = "P" + thread + "-";
+            threads.add(CompletableFuture.runAsync(() -> {
+                for (int i = 0; i < 40; i++) {
+                    TrackedPlugin plugin = new TrackedPlugin();
+                    plugin.projectId(prefix + i);
+                    store.put(plugin);
+                    store.save();
+                    store.all();
+                }
+            }, task -> new Thread(task).start()));
+        }
+
+        threads.forEach(CompletableFuture::join);
+
+        TrackingStore read = new TrackingStore(file());
+        read.load();
+        assertEquals(8 * 40, read.size());
+    }
+
+    @Test
+    @DisplayName("changes run one at a time")
+    void changes() {
+
+        TrackingStore store = new TrackingStore(file());
+        AtomicInteger running = new AtomicInteger();
+        List<CompletableFuture<Integer>> threads = new ArrayList<>();
+
+        for (int thread = 0; thread < 8; thread++) {
+            threads.add(CompletableFuture.supplyAsync(() -> store.change(() -> {
+                int together = running.incrementAndGet();
+                Thread.yield();
+                running.decrementAndGet();
+                return together;
+            }), task -> new Thread(task).start()));
+        }
+
+        threads.forEach(one -> assertEquals(1, one.join()));
     }
 
     @Test

@@ -17,7 +17,9 @@ public final class Errors {
 
         Throwable cause = error;
 
-        while (cause.getCause() != null && cause.getMessage() == null) {
+        // A failed future wraps its cause in an exception that only repeats it.
+        while (cause.getCause() != null && (cause.getMessage() == null
+                || cause.getMessage().equals(cause.getCause().toString()))) {
             cause = cause.getCause();
         }
 

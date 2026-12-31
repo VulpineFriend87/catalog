@@ -173,7 +173,10 @@ public final class Downloader {
         }
     }
 
-    private static void discard(Path file) {
+    /**
+     * Deletes a downloaded file that is still in staging.
+     */
+    static void discard(Path file) {
 
         try {
             Files.deleteIfExists(file);

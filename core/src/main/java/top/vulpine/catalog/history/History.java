@@ -96,13 +96,13 @@ public final class History {
             while (entries.size() > LIMIT) {
                 entries.remove(entries.size() - 1);
             }
-        }
 
-        try {
-            save();
-        } catch (IOException e) {
-            Logger.warn(CatalogAction.TRACK, "Could not write " + file.getFileName() + ": "
-                    + e.getMessage());
+            try {
+                save();
+            } catch (IOException e) {
+                Logger.warn(CatalogAction.TRACK, "Could not write " + file.getFileName() + ": "
+                        + e.getMessage());
+            }
         }
     }
 

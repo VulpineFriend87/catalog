@@ -195,6 +195,10 @@ public final class Library {
      *                  automatically
      */
     public boolean index(String adoptedBy) {
+        return tracking.change(() -> scan(adoptedBy));
+    }
+
+    private boolean scan(String adoptedBy) {
 
         boolean startup = !scanned;
 
