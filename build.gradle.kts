@@ -10,7 +10,7 @@ allprojects {
     apply(plugin = "java-library")
 
     group = "top.vulpine"
-    version = "1.0.0-beta.2"
+    version = "1.0.0-beta.3"
 
     repositories {
         mavenLocal()
