@@ -12,7 +12,7 @@ folialib = "0.5.2"
 commons = "0.3.1"
 lamp = "4.0.2"
 brigadier = "1.0.18"
-jedis = "8.0.2"
+jedis = "8.1.0"
 
 junit = "6.1.3"
 
