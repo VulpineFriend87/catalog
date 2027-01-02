@@ -39,9 +39,9 @@ import static top.vulpine.catalog.command.service.Chat.send;
 /**
  * Builds the join notice for a viewer.
  *
- * <p>Open updates are repeated on every join. What the last start did is told once per viewer. On a
- * network the first server a player enters tells about all of them. The next ones only tell what is
- * new.</p>
+ * <p>Open updates and failures are repeated on every join. Applied updates are told once per viewer.
+ * On a network the first server a player enters tells about all of them. The next ones only tell what
+ * is new.</p>
  */
 public final class JoinNews {
 
@@ -72,9 +72,11 @@ public final class JoinNews {
     /**
      * Something the notice states about one plugin on one server.
      *
-     * @param news what it is remembered under once told, or null when it is repeated
+     * @param open whether it is repeated on every login
+     * @param news what it is remembered under once told, or null when a switch never tells it
      */
-    private record Fact(Notice.Kind kind, String projectId, String name, Notice.Place place, String news) {
+    private record Fact(Notice.Kind kind, String projectId, String name, Notice.Place place, boolean open,
+                        String news) {
     }
 
     public JoinNews(Catalog catalog) {
@@ -160,7 +162,8 @@ public final class JoinNews {
                 .collect(Collectors.toSet()));
 
         List<Fact> shown = facts.stream()
-                .filter(fact -> fact.news() == null ? !switched : fresh.contains(fact.news())).toList();
+                .filter(fact -> fact.open() && !switched
+                        || fact.news() != null && fresh.contains(fact.news())).toList();
 
         told.add(viewer.name());
 
@@ -237,11 +240,17 @@ public final class JoinNews {
 
         List<Fact> out = new ArrayList<>();
         Set<String> failed = new HashSet<>();
+        Map<String, TrackedPlugin> current = server.plugins().stream()
+                .collect(Collectors.toMap(TrackedPlugin::projectId, Function.identity()));
 
         for (EnableCheck.Failure failure : server.failures()) {
 
             TrackedPlugin tracked = failure.plugin();
             failed.add(tracked.projectId());
+
+            // A removed plugin or one with a build waiting is already dealt with.
+            TrackedPlugin now = current.get(tracked.projectId());
+            boolean open = now != null && !now.awaitingRestart();
 
             boolean back = failure.canRollBack();
             String builds = back ? tracked.previousVersionNumber() + " → " + tracked.versionNumber()
@@ -252,16 +261,17 @@ public final class JoinNews {
 
             out.add(fact(Notice.Kind.DID_NOT_ENABLE, tracked,
                     new Notice.Place(name, builds, failure.reason(), rollback),
+                    open,
                     start + "not-enabled:" + tracked.projectId() + ":" + tracked.versionId()));
         }
 
         Set<String> missed = new HashSet<>();
 
         for (TrackedPlugin tracked : server.notApplied()) {
-            if (tracked.pendingRestart()) {
+            if (tracked.pendingRestart() && current.containsKey(tracked.projectId())) {
                 missed.add(tracked.projectId());
                 out.add(fact(Notice.Kind.DID_NOT_APPLY, tracked,
-                        new Notice.Place(name, tracked.versionNumber() + " is still installed", null, null),
+                        new Notice.Place(name, tracked.versionNumber() + " is still installed", null, null), true,
                         start + "missed:" + tracked.projectId() + ":" + tracked.stagedVersionId()));
             }
         }
@@ -269,14 +279,14 @@ public final class JoinNews {
         for (TrackedPlugin tracked : server.applied()) {
             if (!failed.contains(tracked.projectId())) {
                 out.add(fact(Notice.Kind.APPLIED, tracked,
-                        new Notice.Place(name, tracked.versionNumber(), null, null),
+                        new Notice.Place(name, tracked.versionNumber(), null, null), false,
                         start + "applied:" + tracked.projectId() + ":" + tracked.versionId()));
             }
         }
 
         for (TrackedPlugin tracked : server.plugins()) {
             if (tracked.awaitingRestart() && !missed.contains(tracked.projectId())) {
-                out.add(fact(Notice.Kind.WAITING, tracked, new Notice.Place(name, null, null, null), null));
+                out.add(fact(Notice.Kind.WAITING, tracked, new Notice.Place(name, null, null, null), true, null));
             }
         }
 
@@ -286,14 +296,15 @@ public final class JoinNews {
 
             out.add(fact(reason == null ? Notice.Kind.AVAILABLE : Notice.Kind.AUTO_UPDATE_FAILED,
                     candidate.plugin(),
-                    new Notice.Place(name, candidate.from() + " → " + candidate.to(), reason, null), null));
+                    new Notice.Place(name, candidate.from() + " → " + candidate.to(), reason, null), true, null));
         }
 
         return out;
     }
 
-    private static Fact fact(Notice.Kind kind, TrackedPlugin plugin, Notice.Place place, String news) {
-        return new Fact(kind, plugin.projectId(), plugin.displayName(), place, news);
+    private static Fact fact(Notice.Kind kind, TrackedPlugin plugin, Notice.Place place, boolean open,
+                             String news) {
+        return new Fact(kind, plugin.projectId(), plugin.displayName(), place, open, news);
     }
 
     /**

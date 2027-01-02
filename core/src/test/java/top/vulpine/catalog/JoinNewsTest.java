@@ -154,6 +154,69 @@ class JoinNewsTest {
     }
 
     @Test
+    @DisplayName("a plugin that did not enable is repeated after a login until it is dealt with")
+    void notEnabled() throws IOException {
+
+        JoinNews proxy = new JoinNews(join("proxy", ServerPlatform.VELOCITY));
+        JsonObject state = survival.getAsJsonObject("state");
+        JsonObject plugin = state.getAsJsonArray("plugins").get(0).getAsJsonObject();
+        plugin.addProperty("pending_restart", false);
+        publish("survival");
+
+        String failure = "  1 did not enable  LuckPerms (survival)\n";
+        assertTrue(greet(news).contains(failure));
+
+        news.left("CONSOLE");
+        assertEquals("", greet(news));
+
+        news.left("CONSOLE");
+        proxy.greet(player, () -> true);
+        assertTrue(greet(news).contains(failure));
+
+        // A rollback is downloaded.
+        plugin.addProperty("pending_restart", true);
+        publish("survival");
+        proxy.greet(player, () -> true);
+        assertFalse(greet(news).contains("did not enable"));
+
+        // The plugin is removed.
+        state.add("plugins", new JsonArray());
+        publish("survival");
+        proxy.greet(player, () -> true);
+        assertFalse(greet(news).contains("did not enable"));
+    }
+
+    @Test
+    @DisplayName("an update that did not apply is repeated after a login until it is dealt with")
+    void notApplied() throws IOException {
+
+        JoinNews proxy = new JoinNews(join("proxy", ServerPlatform.VELOCITY));
+        JsonObject state = survival.getAsJsonObject("state");
+        state.add("not_applied", state.get("plugins").deepCopy());
+        publish("survival");
+
+        String missed = "  1 did not apply  LuckPerms (survival)\n";
+        assertTrue(greet(news).contains(missed));
+
+        proxy.greet(player, () -> true);
+        assertTrue(greet(news).contains(missed));
+
+        // The update is cancelled.
+        JsonObject update = state.getAsJsonArray("not_applied").get(0).getAsJsonObject();
+        update.addProperty("pending_restart", false);
+        publish("survival");
+        proxy.greet(player, () -> true);
+        assertFalse(greet(news).contains("did not apply"));
+
+        // The plugin is removed.
+        update.addProperty("pending_restart", true);
+        state.add("plugins", new JsonArray());
+        publish("survival");
+        proxy.greet(player, () -> true);
+        assertFalse(greet(news).contains("did not apply"));
+    }
+
+    @Test
     @DisplayName("who left before the notice is told by the next server")
     void tooFast() {
 
