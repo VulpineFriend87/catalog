@@ -383,16 +383,11 @@ public final class Installs {
     }
 
     /**
-     * The update offered for a plugin. Checks again when the cache has none.
+     * The update Modrinth offers for a plugin now.
+     *
+     * @return the update, or null when there is none
      */
     private UpdateCandidate candidateFor(TrackedPlugin tracked) {
-
-        UpdateCandidate candidate = server.updates().get(tracked.projectId());
-
-        if (candidate != null) {
-            return candidate;
-        }
-
         server.refreshUpdates();
         return server.updates().get(tracked.projectId());
     }

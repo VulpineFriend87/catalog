@@ -18,10 +18,12 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -60,6 +62,7 @@ class AllServersTest {
         }
 
         network.names.add("survival");
+        network.refuse("survival", "Not running");
         lobby.peers();
         console = new TestConsole(lobby);
     }
@@ -177,6 +180,27 @@ class AllServersTest {
     }
 
     @Test
+    @DisplayName("the list has every server check for updates first")
+    void checks() {
+
+        installVia(lobby);
+        installVia(proxy);
+        console.run("catalog on all list --held");
+        Instant first = proxy.getLocal().checkedAt();
+
+        assertNotNull(first);
+        assertNotNull(lobby.getLocal().checkedAt());
+        assertEquals(first, lobby.peers().stream().filter(peer -> peer.name().equals("proxy")).findFirst()
+                .orElseThrow().state().checkedAt());
+    }
+
+    @Test
+    @DisplayName("a server that cannot check is not up to date")
+    void unchecked() {
+        assertEquals("\nsurvival  Not running", console.run("catalog on all update luckperms"));
+    }
+
+    @Test
     @DisplayName("updating answers for each server")
     void update() {
 
@@ -230,7 +254,8 @@ class AllServersTest {
         console.nodes = List.of("on.survival.list");
         assertFalse(console.run("catalog on all list").contains("history"));
         assertTrue(console.run("catalog on all hold luckperms").contains("permission"));
-        assertEquals(List.of(), network.sent.stream().filter(sent -> sent.server().equals("survival")).toList());
+        assertTrue(network.sent.stream().filter(sent -> sent.server().equals("survival"))
+                .allMatch(sent -> sent.message().contains("REFRESH_UPDATES")));
     }
 
     @Test

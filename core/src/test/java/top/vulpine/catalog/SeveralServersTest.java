@@ -60,6 +60,7 @@ class SeveralServersTest {
         }
 
         network.names.add("survival");
+        network.refuse("survival", "Not running");
         lobby.peers();
         console = new TestConsole(lobby);
     }

@@ -86,7 +86,7 @@ class ActionsTest {
             case "isSelf" -> given[0] == plugin && "Catalog".equals(plugin.name());
             default -> {
                 called = method.getName();
-                arguments = Arrays.asList(given);
+                arguments = given == null ? List.of() : Arrays.asList(given);
                 yield result;
             }
         };
@@ -149,6 +149,8 @@ class ActionsTest {
         reached("uninstall", plugin, BY);
 
         result = null;
+        remote.refreshUpdates();
+        reached("refreshUpdates");
         assertNull(remote.uninstall(copy, BY));
         remote.discardTrashed(removal, BY);
         reached("discardTrashed", removal, BY);

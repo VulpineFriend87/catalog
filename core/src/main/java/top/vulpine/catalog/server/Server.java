@@ -14,10 +14,15 @@ import java.util.List;
 /**
  * A server commands work on.
  *
- * <p>Every action takes who asked for it as {@code by}. Actions block, so they must be called off
- * the main thread.</p>
+ * <p>Every action the history records takes who asked for it as {@code by}. Actions block, so they
+ * must be called off the main thread.</p>
  */
 public interface Server extends ServerState {
+
+    /**
+     * Asks Modrinth again what is out of date.
+     */
+    void refreshUpdates();
 
     /**
      * Downloads a build of an installed plugin and applies it at the next restart.

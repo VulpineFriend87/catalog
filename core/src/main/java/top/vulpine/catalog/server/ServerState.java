@@ -133,12 +133,6 @@ public interface ServerState {
     }
 
     /**
-     * Asks Modrinth what is out of date. Does nothing for a server read from the network.
-     */
-    default void refreshUpdates() {
-    }
-
-    /**
      * @return true if this plugin is the server's own Catalog
      */
     default boolean isSelf(TrackedPlugin plugin) {

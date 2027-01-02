@@ -168,13 +168,13 @@ public final class Everywhere {
             return;
         }
 
-        // Only this server can ask. The others publish their own answer.
-        if (refresh && peers.stream().anyMatch(peer -> peer.name().equals(catalog.getServerName()))) {
+        if (refresh) {
 
-            try {
-                catalog.getLocal().refreshUpdates();
-            } catch (Exception ignored) {
-                // Shown under the list header.
+            catalog.refreshUpdates(peers);
+            peers = peers(viewer, servers, allowed(viewer, "/catalog list"));
+
+            if (peers == null) {
+                return;
             }
         }
 

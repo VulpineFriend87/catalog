@@ -18,10 +18,14 @@ import top.vulpine.commons.log.Logger;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -99,6 +103,20 @@ class RemoteActionsTest {
         assertTrue(luckPerms(survival).isPinned());
         console.run("catalog on survival unhold luckperms");
         assertFalse(luckPerms(survival).isPinned());
+    }
+
+    @Test
+    @DisplayName("the list and an update have the server check for updates there and not here")
+    void checks() {
+
+        console.run("catalog on survival list");
+        Instant listed = survival.getLocal().checkedAt();
+        assertNotNull(listed);
+        assertNull(lobby.getLocal().checkedAt());
+
+        assertEquals("\nLuckPerms is already up to date", console.run("catalog on survival update luckperms"));
+        assertNotEquals(listed, survival.getLocal().checkedAt());
+        assertNull(lobby.getLocal().checkedAt());
     }
 
     @Test

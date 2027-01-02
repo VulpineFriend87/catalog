@@ -54,6 +54,7 @@ public final class Actions {
         String by = action.by();
 
         Object result = switch (action.kind()) {
+            case REFRESH_UPDATES -> done(server::refreshUpdates);
             case STAGE -> done(() -> stage(action));
             case CANCEL_UPDATE -> server.cancelUpdate(plugin(action.projectId()), by);
             case INSTALL -> done(() -> install(action));

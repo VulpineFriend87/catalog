@@ -7,9 +7,7 @@ import top.vulpine.catalog.command.screen.Outcomes;
 import top.vulpine.catalog.modrinth.Projects;
 import top.vulpine.catalog.network.model.Peer;
 import top.vulpine.catalog.platform.Viewer;
-import top.vulpine.catalog.server.RemoteServer;
 import top.vulpine.catalog.server.Server;
-import top.vulpine.catalog.server.ServerState;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
 
 import java.util.List;
@@ -174,25 +172,10 @@ public final class Scopes {
             return here;
         }
 
-        Server server = new RemoteServer(peer.state(), () -> published(peer),
-                action -> catalog.ask(name, action));
+        Server server = catalog.server(peer);
 
         return new Scope(catalog, confirmations, name, peer.online() ? null : peer.inventory().publishedAt(),
                 server, new Projects(catalog.getModrinth(), server::target, server::plugin));
-    }
-
-    /**
-     * What a server holds now. What it held before when it cannot be read any more.
-     */
-    private ServerState published(Peer before) {
-
-        try {
-            return catalog.peers().stream()
-                    .filter(peer -> peer.name().equals(before.name()) && peer.state() != null)
-                    .findFirst().orElse(before).state();
-        } catch (RuntimeException e) {
-            return before.state();
-        }
     }
 
 }

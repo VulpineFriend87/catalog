@@ -29,7 +29,7 @@ import top.vulpine.catalog.modrinth.model.ReleaseChannel;
 import top.vulpine.catalog.modrinth.model.SearchResults;
 import top.vulpine.catalog.network.model.Peer;
 import top.vulpine.catalog.platform.Viewer;
-import top.vulpine.catalog.server.ServerState;
+import top.vulpine.catalog.server.Server;
 import top.vulpine.catalog.tracking.model.TrackedPlugin;
 
 import java.time.Instant;
@@ -52,7 +52,7 @@ public final class Screens {
     /** When the server last published itself, or null while it is online. */
     private final Instant lastSeen;
 
-    private final ServerState server;
+    private final Server server;
 
     private final Projects projects;
 
@@ -64,7 +64,7 @@ public final class Screens {
      * @param name     the server's name, or null for this one
      * @param lastSeen when an offline server last published itself, or null while it is online
      */
-    public Screens(Catalog catalog, String name, Instant lastSeen, ServerState server, Projects projects,
+    public Screens(Catalog catalog, String name, Instant lastSeen, Server server, Projects projects,
                    Confirmations confirmations, Lookup lookup) {
         this.catalog = catalog;
         this.name = name;
@@ -150,12 +150,13 @@ public final class Screens {
             return;
         }
 
-        if (refresh) {
+        // An offline server cannot check.
+        if (refresh && lastSeen == null) {
 
             try {
                 server.refreshUpdates();
             } catch (Exception ignored) {
-                // Shown under the list header.
+                // The list shows the last check.
             }
         }
 
@@ -259,6 +260,10 @@ public final class Screens {
                 send(viewer, Outcomes.unknownPlugin(query));
                 return;
             }
+
+            catalog.refreshUpdates(peers.stream()
+                    .filter(peer -> peer.state() != null && peer.state().plugin(project.id()) != null).toList());
+            peers = catalog.peers();
 
             send(viewer, ServersPage.servers(project, peers, catalog.getServerName(), catalog.getLocal(),
                     from, page), ServersPage.offered(peers));

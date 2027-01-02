@@ -23,7 +23,7 @@ public final class Action {
     /** Null when it was sent by a Catalog with more kinds than this one. */
     private Kind kind;
 
-    /** Who asked for it. Only written to the history. */
+    /** Who asked for it, or null when the history does not record it. */
     private String by;
 
     private String projectId;
@@ -52,6 +52,7 @@ public final class Action {
      * What a server can be asked to do.
      */
     public enum Kind {
+        REFRESH_UPDATES,
         STAGE,
         CANCEL_UPDATE,
         INSTALL,

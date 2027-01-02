@@ -1,5 +1,8 @@
 package top.vulpine.catalog.network;
 
+import top.vulpine.catalog.json.Json;
+import top.vulpine.catalog.network.model.Message;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -50,6 +53,17 @@ public final class MemoryNetwork implements Network {
         if (mailbox != null) {
             mailbox.accept(message);
         }
+    }
+
+    /**
+     * Makes a server refuse everything it is asked.
+     */
+    public void refuse(String server, String reason) {
+        mailboxes.put(server, json -> {
+            Message request = Json.compact().fromJson(json, Message.class);
+            deliver(request.from(), Json.compact().toJson(Message.builder().id(request.id())
+                    .kind(Message.Kind.FAILED).from(server).sentAt(now).error(reason).build()));
+        });
     }
 
     @Override

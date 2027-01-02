@@ -295,8 +295,8 @@ public final class Mailbox {
             }
 
             Action action = Json.compact().fromJson(request.action(), Action.class);
-            Logger.debug(CatalogAction.NETWORK, action.by() + " on " + request.from() + " asked for "
-                    + action.kind() + ".");
+            Logger.debug(CatalogAction.NETWORK, (action.by() == null ? "" : action.by() + " on ")
+                    + request.from() + " asked for " + action.kind() + ".");
 
             return Message.builder().kind(Message.Kind.DONE).result(run.apply(action));
 

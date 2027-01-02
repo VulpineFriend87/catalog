@@ -23,7 +23,9 @@ import top.vulpine.catalog.platform.Platform;
 import top.vulpine.catalog.server.Action;
 import top.vulpine.catalog.server.Actions;
 import top.vulpine.catalog.server.LocalServer;
+import top.vulpine.catalog.server.RemoteServer;
 import top.vulpine.catalog.server.Server;
+import top.vulpine.catalog.server.ServerState;
 import top.vulpine.catalog.tracking.EnableCheck;
 import top.vulpine.catalog.tracking.IgnoreList;
 import top.vulpine.catalog.tracking.Library;
@@ -346,15 +348,47 @@ public final class Catalog {
     }
 
     /**
-     * Sends an action to another server and waits for the result.
+     * A server on the network as commands work on it.
+     *
+     * @param peer a server this Catalog can read
+     */
+    public Server server(Peer peer) {
+        return elsewhere(peer.name()) == null ? local
+                : new RemoteServer(peer.state(), () -> published(peer), action -> mailbox.ask(peer.name(), action));
+    }
+
+    /**
+     * What a server holds now. What it held before when it cannot be read any more.
+     */
+    private ServerState published(Peer before) {
+
+        try {
+            return peers().stream()
+                    .filter(peer -> peer.name().equals(before.name()) && peer.state() != null)
+                    .findFirst().orElse(before).state();
+        } catch (RuntimeException e) {
+            return before.state();
+        }
+    }
+
+    /**
+     * Asks servers to check for updates at once. One that is offline or fails keeps its last check.
      *
      * <p>Blocks, so it must be called off the main thread.</p>
-     *
-     * @throws top.vulpine.catalog.network.NetworkException   if it does not answer
-     * @throws top.vulpine.catalog.install.InstallException if it cannot do it
      */
-    public JsonElement ask(String server, Action action) {
-        return mailbox.ask(server, action);
+    public void refreshUpdates(List<Peer> servers) {
+
+        List<CompletableFuture<Void>> checks = servers.stream()
+                .filter(peer -> peer.online() && peer.state() != null)
+                .map(peer -> CompletableFuture.runAsync(server(peer)::refreshUpdates, platform::async)
+                        .exceptionally(error -> {
+                            Logger.debug(CatalogAction.NETWORK, "Could not check for updates on " + peer.name()
+                                    + ": " + Errors.rootMessage(error));
+                            return null;
+                        }))
+                .toList();
+
+        checks.forEach(CompletableFuture::join);
     }
 
     /**

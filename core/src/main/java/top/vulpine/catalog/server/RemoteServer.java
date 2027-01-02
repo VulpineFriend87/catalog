@@ -54,6 +54,11 @@ public final class RemoteServer implements Server {
     }
 
     @Override
+    public void refreshUpdates() {
+        ask(action(Action.Kind.REFRESH_UPDATES, null), Void.class);
+    }
+
+    @Override
     public void stage(TrackedPlugin plugin, ModrinthVersion version, Event as, String by) {
         ask(action(Action.Kind.STAGE, by).versionId(version.id()).as(as), Void.class);
     }
